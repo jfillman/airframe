@@ -120,6 +120,10 @@ the cluster. `Dex` and `RolloutWatch` run their own functions from `functions/`.
   analysis templates live in [`analysis/`](../../analysis/README.md).
 - **Cluster facts**: every composition reads cluster names, roles, the GitHub owner and the
   Infisical address from the cluster registry (`charts/cluster-registry`), never from a literal.
+  A record may also carry the cluster's `apiServer` (an https URL) and `caData` (the base64 of its PEM CA
+  certificate), so a reader such as Tower can reach the cluster from the registry alone. Both are optional, a
+  record without them renders as before, and the chart refuses an `http://` URL, a URL with credentials, a CA that
+  is not a PEM certificate and a private key: a record carries no credential.
 
 ## Request flow, end to end
 

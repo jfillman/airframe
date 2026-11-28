@@ -1,0 +1,70 @@
+---
+# Source: cluster-registry/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example-dev
+  namespace: crossplane-system
+  labels:
+    platform.io/cluster-registry: "true"
+    hangar.io/cluster-registry: "true"
+data:
+  type: dev
+  cicdReady: "true"
+  infisicalHost: "true"
+  autopilotReady: "true"
+  tenantsRepo: gitops-cluster-dev-tenants
+  infisicalUrl: "http://infisical.infisical.svc.cluster.local:8080/api"
+  infisicalOrgId: "00000000-0000-0000-0000-000000000001"
+  scmOwner: "example-org"
+  zone: lower
+  roles: "control-plane,workloads"
+  awsAccountId: "012345678901"
+  awsPermissionsBoundaryArn: "arn:aws:iam::012345678901:policy/HangarCloudTargetBoundary"
+  serviceAccountIssuer: "https://issuer.example/oidc/example-dev"
+---
+# Source: cluster-registry/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example-dev-alias
+  namespace: crossplane-system
+  labels:
+    platform.io/cluster-registry: "true"
+    hangar.io/cluster-registry: "true"
+  annotations:
+    hangar.io/alias-of: example-dev
+data:
+  type: dev
+  cicdReady: "true"
+  infisicalHost: "true"
+  autopilotReady: "true"
+  tenantsRepo: gitops-cluster-dev-tenants
+  infisicalUrl: "http://infisical.infisical.svc.cluster.local:8080/api"
+  infisicalOrgId: "00000000-0000-0000-0000-000000000001"
+  scmOwner: "example-org"
+  zone: lower
+  roles: "control-plane,workloads"
+  awsAccountId: "012345678901"
+  awsPermissionsBoundaryArn: "arn:aws:iam::012345678901:policy/HangarCloudTargetBoundary"
+  serviceAccountIssuer: "https://issuer.example/oidc/example-dev"
+---
+# Source: cluster-registry/templates/configmaps.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example-prod
+  namespace: crossplane-system
+  labels:
+    platform.io/cluster-registry: "true"
+    hangar.io/cluster-registry: "true"
+data:
+  type: upper
+  crossplaneReady: "true"
+  infisicalUrl: "http://infisical.example:31800/api"
+  infisicalOrgId: "00000000-0000-0000-0000-000000000001"
+  scmOwner: "example-org"
+  zone: upper
+  roles: "workloads,platform-services"
+  awsAccountId: "012345678901"
+  awsPermissionsBoundaryArn: "arn:aws:iam::012345678901:policy/HangarCloudTargetBoundary"

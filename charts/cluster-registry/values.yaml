@@ -9,6 +9,8 @@
 #   aliases: []                      # other names this cluster also answers to (one ConfigMap each)
 #   airframe: { crossplaneReady: true }   # cicdReady, crossplaneReady, infisicalHost, autopilotReady (dev only)
 #   serviceAccountIssuer: https://issuer.example/oidc/example-prod   # optional: the cluster's public issuer
+#   apiServer: https://api.example-prod.example            # optional: the cluster's API server (https only); `apron fleet add` fills it
+#   caData: <base64 of the PEM CA certificate>             # optional: that endpoint's CA, a certificate and never a key or token
 clusters: []
 # The fleet's one Infisical server (review C9): the top-level `infisical:` block of the same clusters.yaml.
 #   infisical:

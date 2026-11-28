@@ -41,6 +41,12 @@ jobs:
       # scm: the fleet's GitHub owner reaches every record as scmOwner, and a fleet file without it fails
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'scmOwner: \"example-org\"' | grep -qx 3"
       - run: "! helm template r charts/cluster-registry -f charts/cluster-registry/tests/scm-owner-missing.bad.yaml"
+      # M-1: optional apiServer and caData. A record without them renders byte for byte as before (golden), a record with
+      # them renders both, and an http URL, URL credentials, a non-PEM CA or a private key are refused.
+      - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | diff - charts/cluster-registry/tests/clusters.example.golden.yaml"
+      - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/endpoint.example.yaml | grep -c '  apiServer: \"https://' | grep -qx 3"
+      - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/endpoint.example.yaml | grep -c '  caData: ' | grep -qx 3"
+      - run: "for f in apiserver-http apiserver-credentials cadata-notpem cadata-notbase64 cadata-privatekey; do ! helm template r charts/cluster-registry -f charts/cluster-registry/tests/$f.bad.yaml || exit 1; done"
       - run: python3 tools/build-compositions --check
       - run: python3 tools/gen_airframe_schema.py --check --coverage
       - run: python3 tools/gen_component_outputs.py --check

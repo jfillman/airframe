@@ -16,6 +16,10 @@ One ConfigMap per cluster (and per alias), the shape every Airframe Composition'
                              Composition creates carries it; the Crossplane identity may create no other kind)
   serviceAccountIssuer       serviceAccountIssuer         (the cluster's public ServiceAccount token issuer, apron
                              clusterIdentity; cloud deploy roles trust it)
+  apiServer                  apiServer                    (optional: the cluster's Kubernetes API server URL, https only)
+  caData                     caData                       (optional: the CA of that endpoint, base64 of a PEM certificate;
+                             a certificate only, never a key. A record carries no credential. Both are absent from a
+                             record that does not set them, so such a record renders as it did before)
   scmOwner                   scm.owner                    (the GitHub user or organization every app, gitops and tenants
                              repo lives under; the compositions build repo URLs and Go module paths from it)
 */ -}}
@@ -96,6 +100,16 @@ data:
   {{- with $rec.serviceAccountIssuer }}
   {{- if not (hasPrefix "https://" .) }}{{ fail (printf "clusters: '%s' serviceAccountIssuer must be an https URL" $rec.name) }}{{ end }}
   serviceAccountIssuer: {{ . | quote }}
+  {{- end }}
+  {{- with $rec.apiServer }}
+  {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#@ ]*)?$" (toString .)) }}{{ fail (printf "clusters: '%s' apiServer must be an https URL with a host, and no credentials, query or fragment" $rec.name) }}{{ end }}
+  apiServer: {{ . | quote }}
+  {{- end }}
+  {{- with $rec.caData }}
+  {{- $pem := b64dec (toString .) }}
+  {{- if not (and (contains "-----BEGIN CERTIFICATE-----" $pem) (contains "-----END CERTIFICATE-----" $pem)) }}{{ fail (printf "clusters: '%s' caData must be the base64 of a PEM certificate" $rec.name) }}{{ end }}
+  {{- if contains "PRIVATE KEY" $pem }}{{ fail (printf "clusters: '%s' caData holds a private key: a record carries no credential" $rec.name) }}{{ end }}
+  caData: {{ . | quote }}
   {{- end }}
 {{- end }}
 {{- end }}

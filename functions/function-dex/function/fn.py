@@ -132,9 +132,46 @@ connectors:
 """
 
 
+SINGLE_ATTACH_ACCESS_MODES = {"ReadWriteOnce", "ReadWriteOncePod"}
+
+
+def deployment_strategy(pod_spec, pvcs):
+    """The Deployment strategy for a pod spec, given the PVC manifests it may mount.
+
+    A pod that mounts a single-attach claim (ReadWriteOnce, ReadWriteOncePod) gets Recreate.
+    The default RollingUpdate with one replica rounds to surge 1, unavailable 0: the new pod
+    is created while the old one still holds the volume, so an EBS (or any block) volume
+    cannot attach to it and the rollout never finishes. It deadlocked on eks-dev: the old pod
+    crash-looped holding the claim, the new one sat in ContainerCreating with
+    FailedAttachVolume. The old lab's local-path volumes never enforced single attach, which
+    hid it. Recreate stops the old pod before the new one starts, at the price of a short
+    outage per rollout. A single-writer sqlite server has to take that outage anyway.
+
+    `rollingUpdate: None` is deliberate. The API server defaults rollingUpdate (25%/25%)
+    onto a Deployment created without a strategy, and validation forbids rollingUpdate
+    alongside Recreate. The explicit null clears that defaulted block when server-side
+    apply switches an existing Deployment over, instead of failing the apply."""
+    claims = {
+        safe_get(p, "metadata", "name"): set(safe_get(p, "spec", "accessModes", default=[]) or [])
+        for p in pvcs
+    }
+    for volume in pod_spec.get("volumes") or []:
+        claim = safe_get(volume, "persistentVolumeClaim", "claimName")
+        if not claim:
+            continue
+        # A claim this function did not render has unknown access modes: assume single attach.
+        modes = claims.get(claim)
+        if modes is None or modes & SINGLE_ATTACH_ACCESS_MODES:
+            return {"type": "Recreate", "rollingUpdate": None}
+    return {"type": "RollingUpdate"}
+
+
 def build_server_resources(xr_name, xr_namespace, spec, labels):
     """server mode: Deployment + Service + ConfigMap + PVC. Pure templating - safe to
-    re-render identically every reconcile, no live state needed."""
+    re-render identically every reconcile, no live state needed.
+
+    One replica, always: the XRD has no replicas field, and sqlite on a ReadWriteOnce
+    volume is single-writer, so the count is fixed here rather than read from spec."""
     size = safe_get(spec, "size", default="small") or "small"
     sizing = SIZES[size]
     storage_size = safe_get(spec, "storageSize", default="1Gi") or "1Gi"
@@ -240,6 +277,8 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
             },
         },
     }
+    deployment_spec = resources["deployment"]["spec"]
+    deployment_spec["strategy"] = deployment_strategy(deployment_spec["template"]["spec"], [resources["pvc"]])
 
     resources["service"] = {
         "apiVersion": "v1",

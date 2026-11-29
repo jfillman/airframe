@@ -197,6 +197,37 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
         self.assertIn("persistentVolumeClaim", volumes[mounts["/var/dex"]["name"]])
         self.assertIn("emptyDir", volumes[mounts["/tmp"]["name"]])
 
+    async def test_server_mode_recreates_because_the_pod_mounts_a_readwriteonce_claim(self):
+        # The default RollingUpdate (1 replica: surge 1, unavailable 0) deadlocked on eks-dev:
+        # the new pod sat in ContainerCreating with FailedAttachVolume while the old one held
+        # the EBS volume. Recreate stops the old pod first; rollingUpdate must be an explicit
+        # null so server-side apply clears the API server's defaulted 25%/25% block.
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        deploy = resource.struct_to_dict(rsp.desired.resources["deployment"].resource)
+        pvc = resource.struct_to_dict(rsp.desired.resources["pvc"].resource)
+        self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteOnce"])
+        claims = [v["persistentVolumeClaim"]["claimName"]
+                  for v in deploy["spec"]["template"]["spec"]["volumes"] if "persistentVolumeClaim" in v]
+        self.assertEqual(claims, [pvc["metadata"]["name"]])
+        self.assertEqual(deploy["spec"]["strategy"], {"type": "Recreate", "rollingUpdate": None})
+        # sqlite is single-writer: one replica, whatever the spec says.
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server", replicas=3))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        self.assertEqual(resource.struct_to_dict(rsp.desired.resources["deployment"].resource)["spec"]["replicas"], 1)
+
+    def test_deployment_strategy_follows_the_claims_access_modes(self):
+        pod = {"volumes": [{"name": "data", "persistentVolumeClaim": {"claimName": "d"}}, {"name": "tmp", "emptyDir": {}}]}
+        rwo = {"metadata": {"name": "d"}, "spec": {"accessModes": ["ReadWriteOnce"]}}
+        rwop = {"metadata": {"name": "d"}, "spec": {"accessModes": ["ReadWriteOncePod"]}}
+        rwx = {"metadata": {"name": "d"}, "spec": {"accessModes": ["ReadWriteMany"]}}
+        recreate = {"type": "Recreate", "rollingUpdate": None}
+        self.assertEqual(fn.deployment_strategy(pod, [rwo]), recreate)
+        self.assertEqual(fn.deployment_strategy(pod, [rwop]), recreate)
+        self.assertEqual(fn.deployment_strategy(pod, []), recreate)  # unknown claim: assume single attach
+        self.assertEqual(fn.deployment_strategy(pod, [rwx]), {"type": "RollingUpdate"})
+        self.assertEqual(fn.deployment_strategy({"volumes": [{"name": "tmp", "emptyDir": {}}]}, [rwo]), {"type": "RollingUpdate"})
+
     async def test_server_mode_ready_once_deployment_has_available_replicas(self):
         req = fnv1.RunFunctionRequest(
             observed=fnv1.State(

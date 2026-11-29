@@ -1,0 +1,9 @@
+apiVersion: catalog.hangar.io/v1alpha1
+kind: PostgreSQL
+metadata:
+  name: checkin-db
+  namespace: app-flights-dev
+spec:
+  size: large
+  environmentRef:
+    name: flights-example-dev-dev

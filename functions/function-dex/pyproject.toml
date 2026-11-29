@@ -42,6 +42,17 @@ path = ".venv-default"
 [tool.hatch.envs.default.scripts]
 development = "python function/main.py --insecure --debug"
 
+# This special environment is used by hatch fmt. Ruff is pinned and Hatch's own
+# (much stricter, unpinned) default Ruff config is disabled, so the lint gate does
+# not drift with Hatch releases. The rule set is Ruff's default (E4, E7, E9, F).
+# CI runs the linter only (`hatch fmt --linter --check`): this code's hand-written
+# layout is not ruff-format output at any line length, so a formatter gate would
+# mean a large mechanical rewrite. line-length matches the existing code.
+[tool.hatch.envs.hatch-static-analysis]
+dependencies = ["ruff==0.12.7"]
+config-path = "none"
+
 [tool.ruff]
 target-version = "py311"
+line-length = 120
 exclude = ["function/dex_api*"]

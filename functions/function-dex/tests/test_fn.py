@@ -171,6 +171,32 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
         image = deploy["spec"]["template"]["spec"]["containers"][0]["image"]
         self.assertRegex(image, r"^ghcr\.io/dexidp/dex:v\d+\.\d+\.\d+$")
 
+    async def test_server_mode_pod_can_write_a_root_owned_volume(self):
+        # A fresh EBS volume mounts root-owned; dex runs as 1001 and crash-looped on eks-dev
+        # with "unable to open database file" until the pod set fsGroup to dex's own group.
+        # The hardening only holds if dex's two write paths stay writable: the PVC and /tmp,
+        # where docker-entrypoint renders the config before exec'ing dex.
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        deploy = resource.struct_to_dict(rsp.desired.resources["deployment"].resource)
+        pod = deploy["spec"]["template"]["spec"]
+        self.assertEqual(pod["securityContext"], {
+            "runAsNonRoot": True, "runAsUser": 1001, "runAsGroup": 1001, "fsGroup": 1001,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        })
+        container = pod["containers"][0]
+        self.assertEqual(container["securityContext"], {
+            "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]},
+            "readOnlyRootFilesystem": True,
+        })
+        mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
+        self.assertEqual(set(mounts), {"/etc/dex", "/var/dex", "/tmp"})
+        self.assertTrue(mounts["/etc/dex"].get("readOnly"))
+        self.assertFalse(mounts["/var/dex"].get("readOnly", False))
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        self.assertIn("persistentVolumeClaim", volumes[mounts["/var/dex"]["name"]])
+        self.assertIn("emptyDir", volumes[mounts["/tmp"]["name"]])
+
     async def test_server_mode_ready_once_deployment_has_available_replicas(self):
         req = fnv1.RunFunctionRequest(
             observed=fnv1.State(

@@ -41,6 +41,10 @@ from function import dex_api_pb2_grpc as dexgrpc
 
 GRPC_PORT = 5557
 HTTP_PORT = 5556
+# The dex image's own user and group (dex:dex in its /etc/passwd and /etc/group). Recheck
+# them whenever the image tag in build_server_resources changes.
+DEX_UID = 1001
+DEX_GID = 1001
 DEX_CALL_TIMEOUT_SECONDS = 5.0
 
 SIZES = {
@@ -166,6 +170,20 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
             "template": {
                 "metadata": {"labels": {**labels, "app.kubernetes.io/name": xr_name}},
                 "spec": {
+                    # The image runs as dex:dex, which its /etc/passwd and /etc/group map to
+                    # 1001:1001 (Dockerfile at v2.46.0: `addgroup -g 1001`, `adduser -u 1001`).
+                    # The UID is set numerically because the image's USER is a name, and
+                    # runAsNonRoot can't verify a name. fsGroup is what lets dex create
+                    # /var/dex/dex.db on a fresh volume: an EBS (or any block) PVC mounts
+                    # root-owned, so without it dex crash-loops with "unable to open database
+                    # file". The old lab's local-path volumes were world-writable, which hid it.
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": DEX_UID,
+                        "runAsGroup": DEX_GID,
+                        "fsGroup": DEX_GID,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
                     "containers": [{
                         "name": "dex",
                         # v2.46.0 is the first stable release with the client_credentials
@@ -180,9 +198,19 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                             {"name": "http", "containerPort": HTTP_PORT},
                             {"name": "grpc", "containerPort": GRPC_PORT},
                         ],
+                        # A read-only root filesystem works because dex writes only two
+                        # places: its sqlite file under /var/dex (the PVC) and /tmp, where the
+                        # image's docker-entrypoint renders the .yaml config through gomplate
+                        # (os.CreateTemp("/tmp", ...)) before exec'ing dex. Hence the emptyDir.
+                        "securityContext": {
+                            "allowPrivilegeEscalation": False,
+                            "capabilities": {"drop": ["ALL"]},
+                            "readOnlyRootFilesystem": True,
+                        },
                         "volumeMounts": [
-                            {"name": "config", "mountPath": "/etc/dex"},
+                            {"name": "config", "mountPath": "/etc/dex", "readOnly": True},
                             {"name": "data", "mountPath": "/var/dex"},
+                            {"name": "tmp", "mountPath": "/tmp"},
                         ],
                         "resources": {
                             "requests": {"cpu": sizing["cpu_req"], "memory": sizing["mem_req"]},
@@ -206,6 +234,7 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                     "volumes": [
                         {"name": "config", "configMap": {"name": f"{xr_name}-config"}},
                         {"name": "data", "persistentVolumeClaim": {"claimName": f"{xr_name}-data"}},
+                        {"name": "tmp", "emptyDir": {"sizeLimit": "16Mi"}},
                     ],
                 },
             },

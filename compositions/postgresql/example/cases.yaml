@@ -15,3 +15,13 @@ cases:
     conditions:
       ComponentReady: PostgreSQLReady
       Ready: Available
+- name: medium
+  xr: xr-medium.yaml
+  expect:
+    conditions:
+      ComponentReady: PostgreSQLProvisioning
+- name: large
+  xr: xr-large.yaml
+  expect:
+    conditions:
+      ComponentReady: PostgreSQLProvisioning

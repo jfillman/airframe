@@ -29,12 +29,15 @@
 <<- $memReq := "256Mi" >>
 <<- $cpuLim := "500m" >>
 <<- $memLim := "512Mi" >>
+<<- $maxConn := "100" >>
 <<- if eq $size "medium" >>
+  <<- $maxConn = "200" >>
   <<- $cpuReq = "250m" >>
   <<- $memReq = "512Mi" >>
   <<- $cpuLim = "1" >>
   <<- $memLim = "1Gi" >>
 <<- else if eq $size "large" >>
+  <<- $maxConn = "400" >>
   <<- $cpuReq = "500m" >>
   <<- $memReq = "1Gi" >>
   <<- $cpuLim = "2" >>
@@ -83,6 +86,12 @@ spec:
       database: <<$db>>
       owner: <<$db>>
   postgresql:
+    # Sized with the pods: a client with a connection pool per plugin (Backstage: one Knex pool each) can have
+    # several pods overlapping in a rollout, and a full server refuses even the app role ("remaining connection
+    # slots are reserved for roles with the SUPERUSER attribute"). small keeps PostgreSQL's own 100; medium and
+    # large scale with the memory limit above (about 5MB per backend at rest).
+    parameters:
+      max_connections: <<$maxConn | quote>>
     pg_hba:
       - host samerole all all scram-sha-256
       - host all all all reject

@@ -42,6 +42,11 @@ path = ".venv-default"
 [tool.hatch.envs.default.scripts]
 development = "python function/main.py --insecure --debug"
 
+# hatch test's environment. tests/test_fn.py parses the rendered Dex config and
+# xrds/dex.meta.yaml with PyYAML, a test-only dependency (the function never imports it).
+[tool.hatch.envs.hatch-test]
+extra-dependencies = ["pyyaml==6.0.3"]
+
 # This special environment is used by hatch fmt. Ruff is pinned and Hatch's own
 # (much stricter, unpinned) default Ruff config is disabled, so the lint gate does
 # not drift with Hatch releases. The rule set is Ruff's default (E4, E7, E9, F).

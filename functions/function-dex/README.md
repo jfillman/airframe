@@ -64,45 +64,33 @@ succeeding.
 
 ## Build and push
 
-kiac-dev is arm64, kind-prod is amd64 (`feedback_multiarch_amd64_arm64.md`), and function-dex
-has to be installed on whichever cluster hosts a `Dex` XR (server or attach) - so it needs a
-real build for both. Uses `container` (Apple's CLI, `reference_container_cli_over_podman.md`)
-plus `skopeo` to bridge two real gaps found live, both worth knowing about before touching this:
+CI publishes this package: `.github/workflows/function-dex-ci.yaml` at the repo root. Do not
+build or push it by hand. Every published tag up to v0.1.10 was a laptop build, which is
+the gap this workflow closes.
 
-1. `container build`'s own tarball/OCI export flags (`-o type=tar`, `-o type=oci,dest=...`)
-   either produce a bare rootfs (not an image archive at all) or hit a real file-move bug
-   writing to a custom `dest`. The reliable path: build with no `dest` (loads into `container`'s
-   own local image store), then `container image save` (produces a real OCI-layout tarball).
-2. `crossplane xpkg build --embed-runtime-image-tarball` wants classic **docker-archive**
-   format (`manifest.json`), not OCI-layout (`oci-layout`/`index.json`/`blobs/`) - `skopeo copy
-   --override-arch <arch> --override-os linux oci-archive:IN.tar docker-archive:OUT.tar:TAG`
-   converts between them. `--override-arch`/`--override-os` are required, or skopeo picks the
-   *host's* platform (`darwin/arm64`) out of the multi-platform index `container image save`
-   always produces, not the one you actually built.
+- **Pull requests** touching `functions/function-dex/**` (or the workflow) run lint
+  (`hatch fmt --linter --check`), the unit tests (`hatch test`), and a real linux/amd64 +
+  linux/arm64 runtime build and `crossplane xpkg build` for each. Nothing is pushed.
+- **A release** is a `workflow_dispatch` on main with an explicit version:
 
-```shell
-for arch in arm64 amd64; do
-  container build --arch $arch -o type=oci -t function-dex-$arch .
-  container image save function-dex-$arch:latest -o /tmp/function-dex-$arch.tar
-  skopeo copy --override-arch $arch --override-os linux \
-    oci-archive:/tmp/function-dex-$arch.tar \
-    docker-archive:/tmp/function-dex-$arch-docker.tar:ghcr.io/jfillman/function-dex:<tag>
-  crossplane xpkg build --package-root=package \
-    --embed-runtime-image-tarball=/tmp/function-dex-$arch-docker.tar \
-    --package-file=/tmp/function-dex-$arch.xpkg
-done
+  ```shell
+  gh workflow run function-dex-ci.yaml --repo jfillman/airframe --ref main -f version=v0.1.11
+  ```
 
-# crossplane xpkg push -f accepts multiple .xpkg files under ONE tag and genuinely combines
-# them into a real multi-platform OCI manifest list (verified: `skopeo inspect --raw` on the
-# pushed tag shows both linux/amd64 and linux/arm64 platform entries) - one Function object,
-# one tag, works on both clusters. No docker daemon needed for push either: crossplane xpkg
-# push reads ~/.docker/config.json directly as a pure HTTP client. If it's stale/expired
-# (`DENIED`) and there's no real docker on the machine to `docker login` with, `gh auth token`
-# + a manual base64(user:token) write into ~/.docker/config.json's `auths` map works just as
-# well - `gh auth refresh -s write:packages` first if the token lacks that scope.
-crossplane xpkg push --package-files=/tmp/function-dex-amd64.xpkg,/tmp/function-dex-arm64.xpkg \
-  ghcr.io/jfillman/function-dex:<tag>
-```
+  The push job combines both per-arch `.xpkg` files into one multi-platform tag,
+  `ghcr.io/jfillman/function-dex:<version>`. Then bump the pin in apron
+  (`templates/10-crds-operators/crossplane/functions.yaml`).
+- **A push to main** that touches the function also publishes, under a pseudo-version
+  `v0.0.0-<commit-date>-<shortsha>` that nothing pins (the same rule as
+  function-rollout-watcher-ci).
+
+Both clusters' architectures matter: the Function has to run wherever a `Dex` XR (server
+or attach) lives, so every tag has to carry linux/amd64 and linux/arm64. Check a pushed tag
+with `skopeo inspect --raw docker://ghcr.io/jfillman/function-dex:<tag>`.
+
+The workflow pushes with the repo's `GITHUB_TOKEN`. Because the package was first created by
+a hand push, `ghcr.io/jfillman/function-dex` has to grant jfillman/airframe **Write** under
+Package settings > Manage Actions access (a one-time owner step) or the push gets `DENIED`.
 
 New packages default to **private** on ghcr.io - Crossplane's package pull then fails with
 `UNAUTHORIZED`, and there's no `packagePullSecrets` configured for this package (unlike

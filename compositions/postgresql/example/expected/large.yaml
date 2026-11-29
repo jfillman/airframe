@@ -24,7 +24,7 @@ resources:
       - host all all all reject
     resources:
       limits:
-        cpu: '2'
+        cpu: 2
         memory: 2Gi
       requests:
         cpu: 500m

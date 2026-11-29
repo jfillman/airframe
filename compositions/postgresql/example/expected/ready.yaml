@@ -17,6 +17,8 @@ resources:
       labels: null
     instances: 1
     postgresql:
+      parameters:
+        max_connections: "100"
       pg_hba:
       - host samerole all all scram-sha-256
       - host all all all reject

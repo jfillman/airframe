@@ -3169,6 +3169,68 @@
       ]
     }
   },
+  "rules": {
+    "AF-CLUSTER-001": {
+      "description": "A values file still sets devClusterName. The chart no longer compares cluster names; the dev-vs-upper decision is clusterType, the cluster's registry type. Delete the key.",
+      "title": "devClusterName was removed"
+    },
+    "AF-COMP-001": {
+      "description": "A components[] entry has a type that is not one of the chart's known component kinds.",
+      "title": "Unknown component type"
+    },
+    "AF-COMP-002": {
+      "description": "An env[].fromComponent reference names a components[] entry that does not exist, or an output the component type does not declare.",
+      "title": "fromComponent reference does not resolve"
+    },
+    "AF-COMP-003": {
+      "description": "A valueFrom secretKeyRef or configMapKeyRef name matches the naming convention of a components[] entry's own output. Use fromComponent instead.",
+      "title": "Hand-written reference to a component's own output (warning)"
+    },
+    "AF-ENV-001": {
+      "description": "envName is build, test, deploy or release. Name the environment (dev, staging, prod, a PR number), not a stage of the release process.",
+      "title": "envName looks like a pipeline stage"
+    },
+    "AF-OWNER-001": {
+      "description": "release, releaseTracking and the deprecated rollout.image belong in the release file the release pipeline writes; a release file holds nothing else.",
+      "title": "Release-owned key in a human-owned file, or the reverse"
+    },
+    "AF-RENDER-001": {
+      "description": "The chart failed to render with the values file. The message names the value to fix.",
+      "title": "Helm render failed"
+    },
+    "AF-SCHEMA-001": {
+      "description": "A key is not in the schema (values.schema.json for a values file, the XRD for an XR request). The hint names the closest real key.",
+      "title": "Unknown key"
+    },
+    "AF-SCHEMA-002": {
+      "description": "A value does not satisfy its schema (type, enum, required), or the file is not valid YAML.",
+      "title": "Wrong type or value, or not valid YAML"
+    },
+    "AF-SECRET-001": {
+      "description": "An env value or configMaps entry looks like a secret (cloud access key, token, private key, JWT). Secrets are references, never literal values.",
+      "title": "Secret-shaped literal"
+    },
+    "AF-SVC-001": {
+      "description": "An env value hand-writes another app's in-cluster Service URL. Use fromService (or fromComponent for a component's own Service) so the platform resolves it.",
+      "title": "Hand-written in-cluster Service URL (warning)"
+    },
+    "AF-XR-001": {
+      "description": "An XR request's apiVersion is not catalog.hangar.io/v1alpha1; the retired catalog.idp.io group is named when it is the cause.",
+      "title": "Wrong XR apiVersion"
+    },
+    "AF-XR-002": {
+      "description": "An XR request's kind is not a kind any Airframe XRD serves. The hint names the closest real kind.",
+      "title": "Unknown XR kind"
+    },
+    "AF-XR-003": {
+      "description": "An XR request is not a YAML mapping, holds no document, or has no metadata.name.",
+      "title": "Malformed XR request"
+    },
+    "AF-XR-004": {
+      "description": "Fine under the xr-requests Application, which supplies the namespace; set it if the file is ever applied by hand.",
+      "title": "XR metadata.namespace is not set (warning)"
+    }
+  },
   "targets": {
     "awsecstarget": {
       "agentNotes": [

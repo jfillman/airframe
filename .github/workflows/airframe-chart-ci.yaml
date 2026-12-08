@@ -52,6 +52,7 @@ jobs:
       - run: python3 tools/gen_airframe_schema.py --check --coverage
       - run: python3 tools/gen_component_outputs.py --check
       - run: python3 tools/gen_contract.py --check
+      - run: python3 tools/test_rule_catalog.py
       - run: python3 tools/test_capabilities_coldstart.py
       - run: python3 tools/test_xr_validate.py
       # AppSpec's config block is generated from the chart's human-owned values; stale = fail

@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from airframe_schema import load_base_schema
+from rule_catalog import RULES
 from component_outputs import load_all as load_component_meta, load_by_role
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,6 +112,7 @@ def build_contract():
         "components": component_contracts(),
         "targets": target_contracts(),
         "kinds": kind_contracts(),
+        "rules": RULES,
     }
 
 

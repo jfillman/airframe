@@ -12,10 +12,10 @@ name: airframe-chart-ci
 
 on:
   pull_request:
-    paths: ["charts/**", "xrds/**", "compositions/**", "contract/**", "docs/**", "AGENTS.md", "functions/function-dex/**", "functions/function-agentrun/**", ".github/workflows/airframe-chart-ci.yaml"]
+    paths: ["charts/**", "xrds/**", "compositions/**", "contract/**", "tools/**", "docs/**", "AGENTS.md", "functions/function-dex/**", "functions/function-agentrun/**", ".github/workflows/airframe-chart-ci.yaml"]
   push:
     branches: [main]
-    paths: ["charts/**", "xrds/**", "compositions/**", "contract/**"]
+    paths: ["charts/**", "xrds/**", "compositions/**", "contract/**", "tools/**"]
 
 jobs:
   chart:

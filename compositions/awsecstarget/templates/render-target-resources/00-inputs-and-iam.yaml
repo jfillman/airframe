@@ -9,7 +9,7 @@
 # The execution role carries the fleet's permissions boundary ($awsBoundaryArn, from 00-cloud-identity.yaml, which
 # sorts first) whenever the cluster registry provides one, and keeps the one it has if the registry can't be read
 # for a reconcile: omitting the field would ask the provider to remove the boundary, which the Crossplane identity's
-# policy refuses (business rule CRED-09).
+# policy refuses.
 #
 # The execution role is what Fargate uses to pull the image and ship logs: AWS's own
 # AmazonECSTaskExecutionRolePolicy plus logs:CreateLogGroup, because the task definition asks the
@@ -31,9 +31,8 @@
 <<- $bootstrapImage := $spec.bootstrapImage | default "public.ecr.aws/nginx/nginx:stable-alpine" >>
 <<- $family := printf "%s-%s" $appName $env >>
 <<- /* The ECS cluster is this target's own, named like its service (<appName>-<env>), so a second target of the same
-       app (env: prod) gets a second cluster instead of composing another claim on the first (2026-10-17: the cluster
-       used to be named <appName>, so two targets of one app shared it and deleting either would delete it under the
-       other). An existing cluster keeps the name it was created with (business rule CRED-09). */ ->>
+       app (env: prod) gets a second cluster instead of composing another claim on the first. An existing cluster keeps
+       the name it was created with (an older target's cluster is named <appName>), read from its external-name. */ ->>
 <<- $clusterObs := index (.observed.resources | default dict) "ecs-cluster" | default dict >>
 <<- $clusterName := dig "resource" "metadata" "annotations" "crossplane.io/external-name" $family $clusterObs >>
 <<- $network := $spec.network | default dict >>

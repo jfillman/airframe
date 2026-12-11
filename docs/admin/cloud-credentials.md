@@ -4,8 +4,8 @@ Two clouds, two jobs each. **Airframe** (Crossplane, this catalog) builds and te
 infrastructure a cloud deploy needs: the `AwsLambdaTarget`, `AwsEcsTarget` and `AzureContainerAppTarget`
 compositions in [cloud-targets.md](../user/cloud-targets.md). **Glidepath** (the pipelines) ships images
 into it. Each job runs as its own identity with its own key, its own permissions and its own blast
-radius, and the two are never shared. On AWS both are IAM roles reached through web identity federation
-(since 2026-10-16), so nothing is stored: Crossplane assumes one role, and each Lambda function's or ECS
+radius, and the two are never shared. On AWS both are IAM roles reached through web identity federation,
+so nothing is stored: Crossplane assumes one role, and each Lambda function's or ECS
 service's deploy step assumes a role made for that function or service alone. Both Azure identities still use
 stored keys until their own migration. [How keyless AWS access works](#how-keyless-aws-access-works) is the place to start.
 
@@ -15,9 +15,9 @@ stored keys until their own migration. [How keyless AWS access works](#how-keyle
 | **What it may do** | Create, observe and delete the resources the three compositions describe: repositories, execution roles, functions and URLs, clusters, task definitions, services, a small VPC; resource groups, environments, container apps | Push an image and roll the deploy surface that image belongs to: `UpdateFunctionCode`, a new task-definition revision plus `UpdateService`, `az containerapp update` |
 | **What it must never do** | Deploy code: no `UpdateFunctionCode`, no `UpdateFunctionConfiguration`, no `ecs:UpdateService`. Grant itself more: only the two managed policies the compositions attach, only on `*-exec` roles. Leave its region. | Create or delete anything. Change a function's role, memory or configuration. Touch IAM beyond passing an `*-ecs-exec` role to ECS. Leave its region. |
 | **Why the split** | A composition bug or a wrong management policy can only create, observe or delete; it can never roll a function back to the placeholder | Anyone who can merge to the app's repository can run code in its pipeline namespace; that trust boundary must not reach infrastructure or IAM |
-| **Where the secret lives** | AWS: nowhere; a projected ServiceAccount token is exchanged with STS for an hour-long session. Azure: Infisical project `platform-cicd-<dev-cluster>`, environment `shared`, path `/`, key `provider-azure-creds` | AWS Lambda: nowhere; the deploy step exchanges a projected token for an hour-long session as `glidepath-deploy-<functionName>`. ECS and Azure (and Lambda, as a fallback until phase 4): the app's own Infisical project `<app>-<devCluster>`, environment `shared`, keys `aws-access-key-id` + `aws-secret-access-key` or `azure-client-id` + `azure-client-secret` + `azure-tenant-id` |
-| **How it reaches the cluster** | AWS: the kubelet projects a token (audience `sts.amazonaws.com`) into the provider pods → `ClusterProviderConfig default` (`source: WebIdentity`) → `AssumeRoleWithWebIdentity`. Azure: `platform-secret-store` (ClusterSecretStore) → ExternalSecret `provider-azure-creds` → Secret of the same name, key `credentials`, in `crossplane-system` → `ClusterProviderConfig default` | The app's own ClusterSecretStore → the `app-secrets` ExternalSecret that `airframe-application` renders from the app's `cicd.yaml` `secrets:` list → Secret `app-secrets` in `app-<app>-cicd` |
-| **Who can read the Kubernetes Secret** | AWS: there is no Secret. Anyone who can mint a token for a `provider-aws-*` ServiceAccount in `crossplane-system` (cluster admins) can become the role. Azure: cluster admins, Argo CD's application controller, External Secrets, the provider pods. No tenant namespace, not Tower's read identity | Cluster admins, Argo CD, External Secrets, and every pod that runs in that app's cicd namespace: the deploy TaskRuns and, for a Lambda target, the composition's bootstrap Job |
+| **Where the secret lives** | AWS: nowhere; a projected ServiceAccount token is exchanged with STS for an hour-long session. Azure: Infisical project `platform-cicd-<dev-cluster>`, environment `shared`, path `/`, key `provider-azure-creds` | AWS Lambda and ECS: nowhere; the deploy step exchanges a projected token for an hour-long session as `glidepath-deploy-<functionName>` or `glidepath-deploy-ecs-<appName>-<env>`. Azure: the app's own Infisical project `<app>-<devCluster>`, environment `shared`, keys `azure-client-id` + `azure-client-secret` + `azure-tenant-id` |
+| **How it reaches the cluster** | AWS: the kubelet projects a token (audience `sts.amazonaws.com`) into the provider pods → `ClusterProviderConfig default` (`source: WebIdentity`) → `AssumeRoleWithWebIdentity`. Azure: `platform-secret-store` (ClusterSecretStore) → ExternalSecret `provider-azure-creds` → Secret of the same name, key `credentials`, in `crossplane-system` → `ClusterProviderConfig default` | AWS: the kubelet projects a token (audience `sts.amazonaws.com`) into the deploy step's pod → `AssumeRoleWithWebIdentity`. Azure: the app's own ClusterSecretStore → the `app-secrets` ExternalSecret that `airframe-application` renders from the app's `cicd.yaml` `secrets:` list → Secret `app-secrets` in `app-<app>-cicd` |
+| **Who can read the Kubernetes Secret** | AWS: there is no Secret. Anyone who can mint a token for a `provider-aws-*` ServiceAccount in `crossplane-system` (cluster admins) can become the role. Azure: cluster admins, Argo CD's application controller, External Secrets, the provider pods. No tenant namespace, not Tower's read identity | AWS: there is no Secret; only pods allowed to run as `glidepath-cloud-deployer` can mint its token. Azure: cluster admins, Argo CD, External Secrets, and every pod that runs in that app's cicd namespace |
 
 The names below (`hangar-crossplane`, `glidepath-deployer`) are conventions: the cluster only
 cares about the role ARN, the Infisical keys and the Secret names in the last two rows. Keep the names anyway; the
@@ -58,6 +58,7 @@ ServiceAccount, with which audience, may assume it.
 |---|---|---|---|
 | Crossplane AWS providers | `provider-aws-*` in `crossplane-system` | `hangar-crossplane-<cluster>` | create, observe and delete what the compositions describe, cloud dependencies included |
 | Glidepath `deploy-aws-lambda` step | `glidepath-cloud-deployer` in `app-<app>-cicd` | `glidepath-deploy-<functionName>` | push to this function's repository, update this function's code |
+| Glidepath `deploy-aws-ecs` step | `glidepath-cloud-deployer` in `app-<app>-cicd` | `glidepath-deploy-ecs-<appName>-<env>` | push to this service's repository, register task definitions, update this one service |
 | `AwsLambdaTarget` bootstrap Job | `glidepath-cloud-deployer` in `app-<app>-cicd` | `glidepath-deploy-<functionName>` | the same, once, to seed the placeholder image |
 | every other pipeline step | `pipeline-runner` | nothing | no AWS access |
 
@@ -94,36 +95,34 @@ Crossplane deletes anything a composition stops rendering. On 2026-10-16 the fed
 `AwsLambdaTarget` bootstrap Job wait for the new deploy role; for one reconcile the role didn't exist, the finished
 Job dropped out and was deleted, and on the next reconcile the function, which rendered only after a succeeded Job,
 was deleted with its URL and permission. It came back six minutes later from the placeholder image, with a new
-Function URL. v0.3.144 (#90) keeps every resource that already exists in the desired state, and the
-`switch-keeps-existing` and `job-gone-keeps-function` render cases hold that.
+Function URL. The composition now keeps every resource that already exists in the desired state, and the
+`job-gone-keeps-function` render case holds that.
 
 ![The incident](diagrams/keyless-cloud-deploys/06-incident.png)
 
 When you add a condition to a composition, ask whether it decides **creation** or **presence**. Only the first is
 safe to gate.
 
-The same afternoon showed the rule covers inputs as well as conditions. v0.3.144 still rendered an existing Job only
-while the Repository's observed URL was present, and for one reconcile it wasn't (an etcd stall on kiac-dev):
-both targets' finished Jobs were deleted and re-run, twice. Nothing broke, because the function no longer hangs on
+The same afternoon showed the rule covers inputs as well as conditions. The first fix still rendered an existing Job
+only while the Repository's observed URL was present, and for one reconcile it wasn't (an etcd stall): both targets'
+finished Jobs were deleted and re-run, twice. Nothing broke, because the function no longer hangs on
 the Job, but a composition that needs an observed value to *render* something that already exists must recover it
 (the Job's own copy destination, here) or render it anyway: a wrong spec is an apply error, a missing one is a
-deletion. v0.3.145 does both; the `repository-url-missing-keeps-job` render case holds it. One more detail: a Job
+deletion. The template does both; the `repository-url-missing-keeps-job` render case holds it. One more detail: a Job
 that Crossplane deletes is deleted with orphan propagation (the API default for Jobs), so the garbage collector must
 be able to remove its `orphan` finalizer; an admission policy on Job updates has to allow that.
 
-v0.3.147 applies the same rule to the rest of the target's identity. The Job's role ARN comes back from its own spec
+The same rule covers the rest of the target's identity. The Job's role ARN comes back from its own spec
 if the deploy role is observed without one (`deploy-role-arn-missing-keeps-job`). If the cluster registry can't be
 read for a reconcile, the deploy role is re-declared from its own observed spec instead of being dropped (which would
 delete it in AWS), and the execution role keeps its permissions boundary (`registry-unreadable-keeps-everything`).
 
 ### No access-key mode
 
-Until v0.3.147 an `AwsLambdaTarget` on a cluster without web identity could bootstrap with an access key from
-`spec.credentialsSecret`. That field and mode are gone: since phase 4 Glidepath deploys a Lambda only through the
-function's deploy role, so a key-bootstrapped function was one nothing could deploy to. Such a target now creates the
-repository and the execution role and stops with `TargetReady: AwsLambdaTargetNeedsWebIdentity`, naming the three
-registry fields it needs. A bootstrap Job created by the old mode (none existed when it was removed) would render as an
-apply error, since a Job's pod template is immutable; delete it and the next reconcile creates a web-identity one.
+An `AwsLambdaTarget` never bootstraps with an access key: Glidepath deploys a Lambda only through the function's
+deploy role, so a key-bootstrapped function would be one nothing could deploy to. On a cluster without web identity the
+target creates the repository and the execution role and stops with `TargetReady: AwsLambdaTargetNeedsWebIdentity`,
+naming the three registry fields it needs. `AwsEcsTarget` does the same with `AwsEcsTargetNeedsWebIdentity`.
 
 ## AWS: `hangar-crossplane` (Crossplane)
 

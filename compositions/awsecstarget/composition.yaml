@@ -77,7 +77,7 @@ spec:
             # The execution role carries the fleet's permissions boundary ($awsBoundaryArn, from 00-cloud-identity.yaml, which
             # sorts first) whenever the cluster registry provides one, and keeps the one it has if the registry can't be read
             # for a reconcile: omitting the field would ask the provider to remove the boundary, which the Crossplane identity's
-            # policy refuses (business rule CRED-09).
+            # policy refuses.
             #
             # The execution role is what Fargate uses to pull the image and ship logs: AWS's own
             # AmazonECSTaskExecutionRolePolicy plus logs:CreateLogGroup, because the task definition asks the
@@ -99,9 +99,8 @@ spec:
             <<- $bootstrapImage := $spec.bootstrapImage | default "public.ecr.aws/nginx/nginx:stable-alpine" >>
             <<- $family := printf "%s-%s" $appName $env >>
             <<- /* The ECS cluster is this target's own, named like its service (<appName>-<env>), so a second target of the same
-                   app (env: prod) gets a second cluster instead of composing another claim on the first (2026-10-17: the cluster
-                   used to be named <appName>, so two targets of one app shared it and deleting either would delete it under the
-                   other). An existing cluster keeps the name it was created with (business rule CRED-09). */ ->>
+                   app (env: prod) gets a second cluster instead of composing another claim on the first. An existing cluster keeps
+                   the name it was created with (an older target's cluster is named <appName>), read from its external-name. */ ->>
             <<- $clusterObs := index (.observed.resources | default dict) "ecs-cluster" | default dict >>
             <<- $clusterName := dig "resource" "metadata" "annotations" "crossplane.io/external-name" $family $clusterObs >>
             <<- $network := $spec.network | default dict >>
@@ -159,7 +158,7 @@ spec:
             # network.mode: create (the default) - a dedicated, self-contained place for the task to run: one
             # VPC, one public subnet in one availability zone, an internet gateway, a default route and a
             # security group that opens containerPort to the internet. Deleting the XR removes all of it.
-            # network.mode: existing renders nothing here; service.yaml uses the ids from spec instead.
+            # network.mode: existing renders nothing here; 20-ecs.yaml uses the ids from spec instead.
             #
             # An allow-all egress rule IS composed, on purpose: AWS gives every new security group an allow-all
             # egress rule, but the Upbound provider (upjet over terraform-provider-aws) revokes it unconditionally
@@ -349,8 +348,8 @@ spec:
                 toPort: 0
                 cidrBlocks:
                   - 0.0.0.0/0
-                # EC2 descriptions allow only a-z A-Z 0-9 space and ._-:/()#,@[]+=&;{}!$* - no apostrophe (2026-10-17: "the
-                # app's own calls" made AuthorizeSecurityGroupEgress fail with InvalidParameterValue). tools/test_ec2_descriptions.py.
+                # EC2 descriptions allow only a-z A-Z 0-9 space and ._-:/()#,@[]+=&;{}!$* - no apostrophe, or
+                # AuthorizeSecurityGroupEgress fails with InvalidParameterValue. tools/test_ec2_descriptions.py checks every one.
                 description: <<printf "%s outbound - image pull, logs and the calls the app makes" $family | toJson>>
                 securityGroupIdRef:
                   name: <<$xrName>>-sg
@@ -468,8 +467,7 @@ spec:
                   <<$k>>: <<$v | quote>>
                   <<- end >>
             ---
-            # What Glidepath's deploy-ecs.yaml needs to deploy to this service with no stored key (2026-10-16, the ECS half of
-            # ~/tech/SPEC-glidepath-deployer-federation.md; Airframe docs/admin/cloud-credentials.md).
+            # What Glidepath's deploy-ecs.yaml needs to deploy to this service with no stored key (docs/admin/cloud-credentials.md).
             #
             # ECR repository <family> (the service's name): deploy-ecs copies every build here from ghcr.io, because Fargate can
             # pull a private image only from ECR (or with a Secrets Manager credential per task definition). The task's
@@ -487,7 +485,7 @@ spec:
             # The role is created only once the registry carries the account, the boundary and the issuer (no access-key mode;
             # TargetReady then says AwsEcsTargetNeedsWebIdentity). Once it exists it is always rendered: if the registry can't be
             # read for a reconcile, it is re-declared from its own observed spec instead of being dropped, which would delete it
-            # in AWS (business rule CRED-09).
+            # in AWS ("never gate what already exists", docs/admin/cloud-credentials.md).
             <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
             <<- $repoName := $family >>
             <<- $deployRoleName := printf "glidepath-deploy-ecs-%s" (trunc 43 $family) >>

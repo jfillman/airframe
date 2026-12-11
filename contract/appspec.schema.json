@@ -1774,12 +1774,12 @@
                         },
                         "description": {
                           "type": "string",
-                          "description": "Free-text description - used as the gitops-infra-<name> repo's GitHub description. Optional; omitted renders a generic placeholder instead.",
+                          "description": "Free-text description, used as the <name> repo's GitHub description. Optional; omitted renders a generic placeholder instead.",
                           "minLength": 1
                         },
                         "visibility": {
                           "type": "string",
-                          "description": "GitHub visibility for the gitops-infra-<name> repo.",
+                          "description": "GitHub visibility for the <name> repo.",
                           "enum": [
                             "private",
                             "public"

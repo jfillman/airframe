@@ -4,8 +4,8 @@
 commit of the agent's definition file, in the app's own repository, Clearance loads. The ephemeral half is
 [AgentRun](agentrun.md). Autopilot M4.
 
-**Status: built 2026-10-31**, ships through `airframe-service-catalog` on clusters rendered with `components.autopilot`
-(the include list, like AgentRun). Clearance v0.17.0 loads pins; the Backstage templates open them.
+**Status:** ships through `airframe-service-catalog` on clusters rendered with `components.autopilot` (the include list,
+like AgentRun). The Backstage templates open pins and Clearance loads them.
 
 ## What an agent is made of
 

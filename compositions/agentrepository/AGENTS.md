@@ -41,6 +41,7 @@ Read-only. Steps, after the implicit `xr-synced` check:
 - Edit `compositions/agentrepository/templates/`, never the inline blocks in `composition.yaml`: `python3 tools/build-compositions agentrepository` splices them.
 - `python3 tools/test_compositions.py --update agentrepository` regenerates `example/expected/`; review that diff like code, it is the behaviour change.
 - `python3 tools/test_sidecars.py` fails if a template change breaks a name this sidecar promises.
+- Shared with other compositions (symlinks into `compositions/_shared/`): `00-scaffold-done.yaml`, `zz-scaffold-ledger.yaml`.
 - Prompt-only agents only. A code agent (its own source and image) is an app: onboard it with an application kind; its agents/ definitions get the same checks and release.
 - The scaffold is create-once: after the first write the files are the team's.
 - The pins this repo's releases open land in tenants/<name>/xr-requests/ (the broker's /agent-pin), namespace app-<name>-cicd.

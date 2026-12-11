@@ -6,7 +6,7 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from function.compose import (FINAL_PHASES, REASONS, ClusterConfig, ComputeClassCfg, compose, iso, sandbox_phase)
+from function.compose import FINAL_PHASES, REASONS, ClusterConfig, ComputeClassCfg, compose, iso, sandbox_phase
 
 T0 = datetime(2026, 9, 26, 12, 0, 0, tzinfo=timezone.utc)
 DIGEST = "ghcr.io/jfillman/agent-x@sha256:" + "0" * 64

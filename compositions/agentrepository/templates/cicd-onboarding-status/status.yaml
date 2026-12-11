@@ -1,11 +1,7 @@
-# Proxies DevClusterReady/CicdOnboarded straight from the composed TektonCICD
-# child's own status.conditions onto this XR's status - identical mechanism to
-# nodejsapplication's own copy of this file (see that file's own header for the
-# full explanation). "CicdOnboarded" is a slightly misleading name for an infra
-# service with no CI/CD pipeline, but it's the same real underlying signal (has
-# tenants/<name>/identity.yaml been committed and picked up) every other
-# Bootstrap-tier XRD already exposes under this name - kept as-is rather than
-# inventing an infra-specific condition name for the same fact.
+# Copies DevClusterReady and CicdOnboarded from the composed TektonCICD child's own status.conditions onto this XR.
+# CicdOnboarded means the tenants repo carries tenants/<name>/identity.yaml, so Glidepath runs this repo's checks.
+# A cut-down copy of compositions/_shared/cicd-onboarding-status/status.yaml without the cloud-target condition,
+# which an AgentRepository never has.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $allObserved := .observed.resources | default dict >>
 <<- $childRes := index $allObserved "tektoncicd" | default dict >>

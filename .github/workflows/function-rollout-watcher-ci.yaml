@@ -1,30 +1,15 @@
 name: function-rollout-watcher-ci
 
-# This function's own functions/function-rollout-watcher/.github/workflows/ci.yml
-# (vendored from the Crossplane function-template-python scaffold, which assumes
-# the function is its OWN top-level repo) has never actually run - GitHub Actions
-# only discovers workflow files under the REPO ROOT's .github/workflows/, and this
-# function lives as a subdirectory of the Airframe monorepo. Confirmed
-# live 2026-09-02: `gh run list` for that nested path 404s ("workflow ... not found
-# on the default branch"), and the currently-installed package
-# (ghcr.io/jfillman/function-rollout-watcher:v0.2.4) is a genuine single-platform
-# manifest (application/vnd.docker.distribution.manifest.v2+json, no per-platform
-# entries) - it was built and pushed by hand on an amd64 machine at some point, the
-# same "no real CI" gap a since-retired sibling workflow (the Infisical operator's, removed
-# 2026-09-23) closed for that operator on 2026-08-26. Runs on kiac-dev's arm64 nodes with the
-# same "exec format error" crash that fix addressed.
+# Lint, unit tests, an amd64 + arm64 runtime build and a multi-platform xpkg push for
+# functions/function-rollout-watcher. Every image is multi-arch: the Function package is
+# installed on arm64 and amd64 clusters alike. Only workflows under the repository root's
+# .github/workflows run, so this is the function's CI; the scaffold's nested
+# functions/function-rollout-watcher/.github/workflows/ci.yml never runs.
 #
-# This is a real top-level workflow that does the same amd64+arm64 matrix build +
-# multi-platform xpkg push the nested ci.yml already correctly describes, just
-# wired to actually run: every context/working-directory below is repointed at
-# functions/function-rollout-watcher (the checkout is still the whole repo), and
-# path filters scope it to this function only so it doesn't fire on unrelated
-# changes elsewhere in the monorepo.
-#
-# XPKG_VERSION is left for workflow_dispatch to set explicitly (matching this
-# function's existing v0.2.x tag scheme) - a plain push falls back to the
-# pseudo-version default already in this logic (v0.0.0-<commit-date>-<shortsha>),
-# same as the nested file always intended.
+# Push rule: the push job runs on every event that is not a pull_request. A workflow_dispatch
+# with `version` set publishes that tag (the v0.2.x release path); a push to main falls back to
+# a pseudo-version (v0.0.0-<commit-date>-<shortsha>) that nothing pins. Pull requests lint,
+# test and build both architectures but never push.
 
 on:
   push:

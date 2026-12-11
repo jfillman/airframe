@@ -13,9 +13,9 @@ you (see the [quickstart](quickstart.md), section 03).
 > **Status (2026-10-16).** All five services and both shared pieces were built and ran in the previous
 > lab, on its dev cluster and its prod cluster's staging, except `skyport-auth`, which ran on dev only.
 > Every component exists in Airframe: Redis, PostgreSQL, RabbitMQ (broker + attach), MongoDB, and Dex
-> (server + attach) as the OAuth server. Token enforcement (Phase 4's second half) is written, on the
-> apps' `dex-tokens` branches, and Dex comes to the prod cluster with Apron's prod profile; neither has
-> run on a cluster yet. The AI-workload phases are not built. The lab is being
+> (server + attach) as the OAuth server. Token enforcement (Phase 4's second half) is in the example
+> code and stays off until an app is given its Dex outputs; Dex comes to the prod cluster with Apron's
+> prod profile. Neither has run on a cluster yet. No AI workload has run. The lab was
 > rebuilt from scratch; nothing has been replayed on the new clusters yet. The order to stand it all
 > up again is the [Skyport runbook](skyport-runbook.md).
 >
@@ -111,7 +111,7 @@ same way: the bar flips from 100% v1 to 100% v2 at promotion instead of ramping.
 
 ## AI workloads: one per workload shape
 
-Planned 2026-09-26. Skyport also runs six AI agents, one for each shape Autopilot supports, so every
+Skyport is planned to run six AI agents, one for each shape Autopilot supports, so every
 part of it has a real caller and a test that can fail. They read Skyport's APIs, draft, store
 artifacts, ask a human and spawn narrower runs. **None of them can apply a change.**
 
@@ -124,8 +124,9 @@ artifacts, ask a human and spawn narrower runs. **None of them can apply a chang
 | Event | `disruption-responder` | On `flight.*.delayed` it drafts rebooking notices; a trigger bridge (an Airframe app on the RabbitMQ attach) starts one run per unique message. |
 | Team | `irregular-ops-team` | A planner with researcher, drafter and checker workers, each narrower than its parent. |
 
-Definitions and their tests exist (`clearance/agents/skyport/`, six Preflight cases); the runtime that
-would run them (Clearance, the `AgentRun` XR, a model proxy) is not built yet. The design, the
+Their definitions are in Autopilot (`agents/skyport/`, with six Preflight cases in `preflight/cases/`).
+Airframe's `AgentRun` kind, the one a run is created as, exists and passed its first live test on the
+dev cluster ([agentrun.md](../admin/agentrun.md)); none of these agents has run yet. The design, the
 safety demonstrations (prompt injection, redelivered events, an over-broad spawn, a sandbox the dev
 cluster cannot provide) and the build order are in
 [hangar/docs/autopilot/skyport-ai-workloads.md](https://github.com/jfillman/hangar/blob/main/docs/autopilot/skyport-ai-workloads.md).
@@ -142,9 +143,9 @@ replayed on the rebuilt clusters yet, and each part's walkthrough is how that ge
 | 1 | `flight-api` (Spring) + Postgres; boarding-api calls it — [part 2](quickstart-flight-api.md) | `postgresql` component (built) | **Built; ran on dev and on prod staging with a two-instance database (previous lab).** boarding-api's staging call to flight-api was not exercised. |
 | 2 | `skyport-broker` (RabbitMQ), flight events, cache eviction — [part 3](quickstart-broker.md) | `rabbitmq` component (built) | **Built; walked on dev; broker staging env existed on prod (previous lab).** The prod half of part 3 was not walked end to end. |
 | 3 | `baggage-api` (Python) + MongoDB, consuming flight events — [part 4](quickstart-baggage-api.md) | `mongodb` component (built) | **Built; ran on dev and on prod staging with its MongoDB and broker attach (previous lab).** One replica, by design (one queue). |
-| 4 | `skyport-auth` and enforced JWTs — [part 5](quickstart-skyport-auth.md) | `dex` component (built; chosen over Keycloak); Dex on prod from Apron's prod profile | **Built, not yet run.** Dex server ran on dev (previous lab). Enforcement is on the apps' `dex-tokens` branches: baggage-api and boarding-api tested; flight-api written but not yet compiled. |
+| 4 | `skyport-auth` and enforced JWTs — [part 5](quickstart-skyport-auth.md) | `dex` component (built; chosen over Keycloak); Dex on prod from Apron's prod profile | **Built, not yet run.** Dex server ran on dev (previous lab). The enforcement code is in `examples/skyport` (off until the Dex outputs are wired): baggage-api and boarding-api unit-tested; flight-api not yet run. |
 | 5 | *(optional)* an nginx edge as a third `InfraService` | `nginx` component; its scope is still undecided | Planned |
-| 6 | **First agent: `flight-briefer`** (task) | Autopilot core: Clearance, `AgentRun`, a model proxy | Planned; not started |
+| 6 | **First agent: `flight-briefer`** (task) | Autopilot core: Clearance, `AgentRun`, a model proxy | Planned. `AgentRun` exists in Airframe |
 | 7 | **`gate-copilot`** (session) | session channel and Tower's Agent tab | Planned |
 | 8 | **`passenger-assistant`** (service) | the chart's `agent:` block; a Redis attach | Planned |
 | 9 | **`delay-digest`** (scheduled) | trigger runner, artifact store | Planned |
@@ -171,12 +172,9 @@ in Skyport has to run on both:
   under QEMU on the arm64 build node unless the stage opts out, so it is slow, and a
   compiler crashing under emulation is a known failure mode. Where a build stage is
   architecture-neutral (Java bytecode, pure-JS dependencies, Go cross-compiled with
-  `GOARCH=$TARGETARCH`), write it `FROM --platform=$BUILDPLATFORM` so it runs natively; the
-  platform's builder is BuildKit since 2026-10-17 (kaniko ignored this, so older notes say it
-  does not work). Or compile in `build.script`, natively in the build agent, and keep the
-  Containerfile a thin packaging step - `flight-api` does this. Under kaniko the old Java
-  scaffold Containerfile, which compiled in a target-platform stage, took about 11 minutes for
-  the emulated leg (about 17 for the whole image).
+  `GOARCH=$TARGETARCH`), write it `FROM --platform=$BUILDPLATFORM` so it runs natively (the
+  platform builds with BuildKit, which honors it). Or compile in `build.script`, natively in the
+  build agent, and keep the Containerfile a thin packaging step - `flight-api` does this.
   `boarding-api` has no native dependencies. `baggage-api` is pure Python (pika), so it builds
   natively on either architecture. `flight-api` and `baggage-api` must
   avoid ones without both wheels or classifiers.
@@ -189,9 +187,8 @@ in Skyport has to run on both:
 - **Replicas (baggage-api).** Every replica declares the same queue and they compete for its messages, so
   with two replicas each applies half of the events. State is in MongoDB now, but this still caps it at one
   replica until the consumer changes.
-- **First deploy.** Configure an app before it has an image with `rollout: null` on chart versions before
-  v0.3.91; from v0.3.91 the chart renders no workload until an image exists, so ordinary rollout config is safe.
-  Since v0.3.140 `rollout.enabled: false` (not `rollout: null`) says an environment runs no service.
+- **First deploy.** The chart renders no workload until an image exists, so ordinary rollout config is
+  safe before the first build. `rollout.enabled: false` says an environment runs no service.
 - **Component charts.** Every image a wrapped upstream chart pulls has to be a
   multi-arch index. Checked for Redis (Bitnami `redis:latest`: amd64 and arm64);
   **check each new component before it ships** — this is the easiest thing to get

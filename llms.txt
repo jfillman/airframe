@@ -3,7 +3,8 @@
 > Hangar's service catalog: Crossplane XRDs, compositions and the `airframe-application` Helm chart.
 > One GitOps write path - nothing is applied with `kubectl`. Components (Redis, PostgreSQL, RabbitMQ)
 > are entries in an environment's `components:` list; applications onboard through the bootstrap-tier
-> XRDs (PythonApplication, NodeJSApplication, GoApplication, SpringBootApplication, InfraService).
+> XRDs (PythonApplication, NodeJSApplication, GoApplication, SpringBootApplication, InfraService,
+> LambdaFunction, AzureFunction, AgentRepository).
 
 ## Start here
 

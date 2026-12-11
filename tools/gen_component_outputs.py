@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AF-3 generator CLI.
+"""Component outputs generator CLI.
 
     tools/gen_component_outputs.py            regenerate charts/airframe-application/files/component-outputs.yaml
     tools/gen_component_outputs.py --check     exit 1 if it would change (CI)

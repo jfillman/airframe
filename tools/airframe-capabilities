@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""airframe.capabilities (AF-1b): answer questions about what Airframe can do, from
+"""airframe-capabilities: answer questions about what Airframe can do, from
 contract/airframe-contract.json alone - no other file is read. This is the point of the contract
 bundle: an agent (or this tool) never has to grep values.schema.json or xrds/*.yaml to find out what
 exists.

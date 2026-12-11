@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""XRD-level OpenAPI schema description coverage (AF-2's M1 exit-bar follow-on: the strict
-chart schema went 5% -> 100% described, but the XRD layer itself - the schema an XR's own author
-fills in, not the chart's values.yaml - was never swept and stayed at the M0 baseline.
+"""XRD-level OpenAPI schema description coverage: how much of the schema an XR's author fills in
+(the XRDs, not the chart's values.schema.json) carries a description.
 
 Usage:
     tools/xrd_coverage.py --coverage           print described/total across all XRDs

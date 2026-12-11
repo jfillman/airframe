@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AF-1b generator CLI.
+"""Contract bundle generator CLI.
 
     tools/gen_contract.py            regenerate contract/airframe-contract.json
     tools/gen_contract.py --check    exit 1 if it would change (CI)

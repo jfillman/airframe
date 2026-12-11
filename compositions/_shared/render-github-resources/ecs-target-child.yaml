@@ -1,9 +1,10 @@
-# SHARED PARTIAL (compositions/_shared/render-github-resources/ecs-target-child.yaml), symlinked like
-# 00-deploy-target.yaml. With spec.deployTarget aws-ecs, composes the AwsEcsTarget for dev, named <app>-dev: the ECS
-# cluster and service <app>-dev, its ECR repository and the deploy role glidepath-deploy-ecs-<app>-dev. From
-# this XR's own name, port and spec.ecs, the same values cicd-yaml.yaml scaffolds into the deploy block, so they can't
-# disagree. Composed directly like the TektonCICD child: its managed resources are cloud API calls from this cluster.
-# Once it exists it is always rendered (business rule CRED-09: a condition gates creation only).
+# SHARED PARTIAL: the four app stacks' templates/render-github-resources/ecs-target-child.yaml are
+# symlinks to this file. With spec.deployTarget aws-ecs, composes the AwsEcsTarget for dev, named <app>-dev:
+# the ECS cluster and service <app>-dev, its ECR repository and the deploy role glidepath-deploy-ecs-<app>-dev.
+# It is built from this XR's name, port and spec.ecs, the same values cicd-yaml.yaml writes into the deploy
+# block, so the two can't disagree. Composed directly like the TektonCICD child: its managed resources are
+# cloud API calls from this cluster. Once it exists it is always rendered (a condition gates
+# creation only, never deletion).
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $ecsChildObs := index (.observed.resources | default dict) "aws-ecs-target-dev" | default dict >>
 <<- if or (eq $deployTarget "aws-ecs") $ecsChildObs >>

@@ -1611,7 +1611,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -1754,7 +1754,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The gitops-infra repo is still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2354,7 +2354,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2622,7 +2622,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2940,7 +2940,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }

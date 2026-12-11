@@ -3,20 +3,12 @@
 # templates/cicd-onboarding-status/*.yaml instead, then run ./build-composition.sh to
 # regenerate this file.
 #
-# Two function-go-templating steps, not one (compositions/nodejsapplication's own
-# pattern, ported unchanged): render-github-resources composes the real provider-github
-# managed resources (Repository/RepositoryFile - see idp/docs/
-# service-catalog-design.md §1), cicd-onboarding-status patches the XR's own status
-# afterward to force Ready: False with a clear reason (see that template's own header
-# for the mechanism and why). Both share the ONE already-installed
-# function-go-templating Function via source: Inline - registering a second Function
-# package pointing at the same reference corrupted Crossplane's shared dependency-lock
-# graph cluster-wide, a real bug hit live building the SLO Composition (see
-# compositions/slo/build-composition.sh's own header) - never repeat that here.
-#
-# Delimiters: << >> instead of Go's default {{ }}, matching every other Composition in
-# this catalog; `<<setResourceNameAnnotation ...>>` calls below are
-# function-go-templating's own helper, unaffected by the delimiter choice.
+# Three steps: render-github-resources (function-go-templating) composes
+# the provider-github Repositories and starter files, the SecretStore request and the TektonCICD child;
+# detect-ready (function-auto-ready) marks composed resources ready; cicd-onboarding-status
+# (function-go-templating) copies the child's conditions onto the SpringBootApplication. Both templating steps use
+# the one installed function-go-templating Function with source: Inline. Templates use << >> delimiters,
+# as every Airframe composition does.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -36,15 +28,14 @@ spec:
         source: Inline
         inline:
           template: |
-            # SHARED PARTIAL (compositions/_shared/render-github-resources/00-deploy-target.yaml): the app compositions'
-            # templates/render-github-resources/00-deploy-target.yaml (goapplication, nodejsapplication, pythonapplication,
-            # springbootapplication) are symlinks to this file. Variables only; no output.
+            # SHARED PARTIAL: the four app stacks' templates/render-github-resources/00-deploy-target.yaml are
+            # symlinks to this file. Variables only; no output.
             #
-            # Where the app deploys, chosen when it is created (spec.deployTarget, 2026-10-17): kubernetes (the default, an
-            # Argo Rollout on this platform's clusters) or aws-ecs (an ECS Fargate service, on its own cluster <app>-dev). With aws-ecs the app composes an
-            # AwsEcsTarget for dev (ecs-target-child.yaml) and its scaffolded cicd.yaml already deploys dev there, so there is no
-            # Kubernetes dev environment to delete and no cloud environment to add by hand (found setting up smoke-ecs). The XRD
-            # makes the field immutable: a target change is a delete and re-create.
+            # Where the app deploys, chosen at creation (spec.deployTarget): kubernetes (the default, an Argo Rollout on
+            # this platform's clusters) or aws-ecs (an ECS Fargate service on its own cluster <app>-dev). With aws-ecs the
+            # app composes an AwsEcsTarget for dev (ecs-target-child.yaml) and its starter cicd.yaml deploys dev there,
+            # so there is no Kubernetes dev environment to delete and no cloud environment to add by hand. The XRD
+            # makes the field immutable: changing target is a delete and re-create.
             <<- $deployTarget := .observed.composite.resource.spec.deployTarget | default "kubernetes" >>
             <<- $ecsSpec := .observed.composite.resource.spec.ecs | default dict >>
             <<- $ecsRegion := $ecsSpec.region | default "us-east-1" >>
@@ -53,45 +44,20 @@ spec:
             <<- if eq $ecsArch "x86_64" >><<- $ecsPlatform = "amd64" >><<- end >>
             <<- $appPort := .observed.composite.resource.spec.port | default 8080 >>
             ---
-            # SHARED PARTIAL (compositions/_shared/render-github-resources/00-devcluster-gate.yaml): every application composition's
-            # templates/render-github-resources/00-devcluster-gate.yaml is a symlink to this file, so the six compositions cannot drift apart
-            # again (review C3: four 'identical' templates had grown four to five variants). Per-composition
-            # differences come in through the variables that templates/render-github-resources/00-inputs.yaml defines before this
-            # file is concatenated after it: none (this file defines $xrName, $spec, $devCluster, $clusterOk, $tenantsRepo for the files after it). Edit here, run tools/build-compositions, then
-            # tools/test_compositions.py and review every composition's expected/ diff.
-            # Real Crossplane extra-resources lookup against the cluster registry
-            # (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-            # same mechanism/pattern as applicationenvironment's own 00-cluster-gate.yaml, adapted
-            # here now that spec.devCluster is real and required (2026-08-18): this XRD used to be
-            # permanently centralized on a hardcoded "kind-dev" (see this Composition's own git
-            # history), correct only as long as exactly one dev cluster ever existed. The fleet now
-            # supports multiple - an app is pinned to exactly one via spec.devCluster, and THIS
-            # gate is what validates that choice live rather than trusting the string blindly.
+            # SHARED PARTIAL: every app stack's templates/render-github-resources/00-devcluster-gate.yaml (and the
+            # function kinds') is a symlink to this file. Edit here, run tools/build-compositions, then
+            # tools/test_compositions.py and review every linking composition's expected/ diff.
             #
-            # type: dev + cicdReady: "true" (not type: upper + crossplaneReady, which
-            # ApplicationEnvironment's own gate checks) - a dev cluster is defined by running
-            # platform-cicd's control plane, and cicdReady is exactly the field that flips true
-            # once that's GitOps-managed and live-verified on a given cluster.
+            # Looks up spec.devCluster in the cluster registry (an ExtraResources request for the ConfigMap of that
+            # name in crossplane-system) and defines, for the files after it in this step: $xrName, $spec,
+            # $devCluster, $clusterOk, $tenantsRepo and $scmOwner. All of them are set before the one YAML document
+            # this file renders, because function-go-templating concatenates a step's files into one template, so
+            # these variables stay visible across the later --- separators.
             #
-            # $clusterOk/$xrName/$devCluster/$tenantsRepo are declared once here, not redeclared
-            # per file below - Go template variables declared at this (unindented) scope persist
-            # for the rest of THIS pipeline step's execution across the --- separators (same
-            # concatenated-template convention 00-cluster-gate.yaml's own header documents).
-            # cicd-onboarding-status/status.yaml is a SEPARATE pipeline step (its own template
-            # execution scope) and redeclares this same lookup itself, same as
-            # applicationenvironment/templates/status/status.yaml does for its own gate.
-            #
-            # $tenantsRepo now comes from the registry entry's own data.tenantsRepo, not a
-            # hardcoded "gitops-cluster-dev-tenants" literal - the dev cluster's tenants repo is a legacy
-            # name that breaks the gitops-cluster-<cluster>-tenants convention every upper cluster
-            # uses (renaming the real, live repo was out of scope - too disruptive to already-wired
-            # ArgoCD Applications). Recorded as registry data instead so a future second dev
-            # cluster can follow the clean convention without another hardcoded exception here.
-            #
-            # Deliberately ONE YAML document in this file, not two - see 00-cluster-gate.yaml's own
-            # header for why (computing everything up front via template actions with no literal
-            # output, before the ExtraResources document itself, avoids an untested "does
-            # function-go-templating tolerate a blank rendered document" question entirely).
+            # $clusterOk is true for a record with type: dev and cicdReady: "true" (a dev cluster runs Glidepath's
+            # pipelines; cicdReady says they are live there). It gates only the SecretStore request: the repos and
+            # starter files compose either way. $tenantsRepo and $scmOwner come from the record too, so no repo
+            # name or GitHub owner is written into a template.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $devCluster := $spec.devCluster >>
@@ -102,7 +68,7 @@ spec:
             <<- $clusterType := "" >>
             <<- $cicdReady := "" >>
             <<- $tenantsRepo := "" >>
-            <<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
+            <<- /* scmOwner: the GitHub user or organization the fleet's repos live under, from the registry
                    record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
                    without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
                    owner-dependent objects fall back to what they already observe or wait. */ ->>
@@ -260,12 +226,13 @@ spec:
 
             <<- end >>
             ---
-            # SHARED PARTIAL (compositions/_shared/render-github-resources/ecs-target-child.yaml), symlinked like
-            # 00-deploy-target.yaml. With spec.deployTarget aws-ecs, composes the AwsEcsTarget for dev, named <app>-dev: the ECS
-            # cluster and service <app>-dev, its ECR repository and the deploy role glidepath-deploy-ecs-<app>-dev. From
-            # this XR's own name, port and spec.ecs, the same values cicd-yaml.yaml scaffolds into the deploy block, so they can't
-            # disagree. Composed directly like the TektonCICD child: its managed resources are cloud API calls from this cluster.
-            # Once it exists it is always rendered (business rule CRED-09: a condition gates creation only).
+            # SHARED PARTIAL: the four app stacks' templates/render-github-resources/ecs-target-child.yaml are
+            # symlinks to this file. With spec.deployTarget aws-ecs, composes the AwsEcsTarget for dev, named <app>-dev:
+            # the ECS cluster and service <app>-dev, its ECR repository and the deploy role glidepath-deploy-ecs-<app>-dev.
+            # It is built from this XR's name, port and spec.ecs, the same values cicd-yaml.yaml writes into the deploy
+            # block, so the two can't disagree. Composed directly like the TektonCICD child: its managed resources are
+            # cloud API calls from this cluster. Once it exists it is always rendered (a condition gates
+            # creation only, never deletion).
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $ecsChildObs := index (.observed.resources | default dict) "aws-ecs-target-dev" | default dict >>
             <<- if or (eq $deployTarget "aws-ecs") $ecsChildObs >>
@@ -284,15 +251,9 @@ spec:
             <<- end >>
             ---
             ---
-            # Empty, scaffolded gitops-<app-name> repo - idp/docs/service-catalog-design.md Item 1/2,
-            # identical mechanism to nodejsapplication's own gitops-repo.yaml (straight port). Just a
-            # README for now; the real <cluster>/<env>/values.yaml layout gets populated once
-            # ApplicationEnvironment exists.
-            #
-            # crossplane.io/external-name below - same fix, same reasoning as src-repo.yaml's own
-            # header: a cluster rebuild's fresh Repository MR has no external-name, so
-            # provider-github tries to Create a repo that already exists on GitHub and 422s. Set to
-            # the deterministic gitops-<app> name up front so it Observes/adopts instead.
+            # The app's gitops-<name> repo, created empty (a README) at onboarding. Each ApplicationEnvironment
+            # later writes its own <cluster>/<env>/values.yaml here. The external-name is set up front so that after
+            # a cluster rebuild the Repository adopts the existing repo instead of failing to create it.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $visibility := $spec.visibility >>
@@ -303,11 +264,7 @@ spec:
               annotations:
                 <<setResourceNameAnnotation "gitops-repo">>
                 crossplane.io/external-name: <<printf "gitops-%s" $xrName>>
-            # managementPolicies (no "Delete") - Tier 2 domain-rename finding: this Repository had no
-            # managementPolicies at all (full "*" default), so deleting this XR would delete the real
-            # GitHub repo, not just a Kubernetes object. See nodejsapplication/templates/render-github-
-            # resources/src-repo.yaml's own header for the full writeup. Already live-patched on
-            # kiac-dev ahead of this landing.
+            # No "Delete": deleting the XR leaves the GitHub repo in place.
             spec:
               managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
               providerConfigRef:
@@ -318,10 +275,8 @@ spec:
                 description: <<printf "GitOps deployment repo for %s - <cluster>/<env>/values.yaml per environment" $xrName | toJson>>
                 visibility: <<$visibility>>
                 autoInit: true
-                # See src-repo.yaml's own header for why this is explicit, not omitted -
-                # terraform-provider-github's schema default ("enabled") isn't actually
-                # PATCHable on this account's private repos (422, no GHAS entitlement),
-                # unlike an explicit "disabled".
+                # Explicit: left unset, the provider late-inits "enabled", which GitHub refuses to PATCH
+                # on a private repo without Advanced Security (422), so the resource never syncs.
                 securityAndAnalysis:
                   - secretScanning:
                       - status: disabled
@@ -879,44 +834,26 @@ spec:
 
             <<- end >>
             ---
-            # SHARED PARTIAL (compositions/_shared/render-github-resources/tekton-cicd-child.yaml): every application composition's
-            # templates/render-github-resources/tekton-cicd-child.yaml is a symlink to this file, so the six compositions cannot drift apart
-            # again (review C3: four 'identical' templates had grown four to five variants). Per-composition
-            # differences come in through the variables that templates/render-github-resources/00-inputs.yaml defines before this
-            # file is concatenated after it: $hasGitopsRepo (false for the function kinds, which deploy to a cloud target and have no gitops repo). Edit here, run tools/build-compositions, then
-            # tools/test_compositions.py and review every composition's expected/ diff.
-            # Composes a TektonCICD child XR directly - not a GitOps xr-requests commit like
-            # SecretStore's own sibling template (secretstore-xr.yaml) uses. TektonCICD only
-            # calls the GitHub API (provider-github, cluster-agnostic, reconciled centrally,
-            # same as every other resource this pipeline step already composes), so it has
-            # none of SecretStore's cross-cluster-credential blocker - see
-            # xrds/tektoncicd.yaml's own header for the full reasoning.
+            # SHARED PARTIAL: every app stack's templates/render-github-resources/tekton-cicd-child.yaml (and the
+            # function kinds') is a symlink to this file. The inputs file before it sets $hasGitopsRepo (false for the
+            # function kinds, which deploy to a cloud target and have no gitops repo). Edit here, run
+            # tools/build-compositions, then tools/test_compositions.py and review every linking composition's
+            # expected/ diff.
             #
-            # Unconditional - not locally gated on $clusterOk. TektonCICD's own internal
-            # devcluster gate (compositions/tektoncicd/templates/render-tektoncicd-resources/
-            # 00-devcluster-gate.yaml) now owns that decision; gating here too would just
-            # move the duplication this extraction removes to a different file.
+            # Composes the TektonCICD child XR directly, unlike the SecretStore, which is requested through a file in
+            # the tenants repo: TektonCICD only calls the GitHub API from this cluster, so it needs nothing on another
+            # cluster. It is not gated on $clusterOk; TektonCICD checks the dev cluster itself and reports
+            # DevClusterReady.
             #
-            # gitopsRepoUrl/appRepoUrl are built from $scmOwner, the registry record's scmOwner (00-devcluster-gate.yaml;
-            # the fleet's scm.owner in clusters.yaml) - a fleet-wide setting, not a per-app field, same reasoning
-            # xrds/nodejsapplication.yaml's own header gives for not exposing owner as a spec field. Without a registry
-            # record (not found yet, or a transient read failure) the child keeps the URLs it already has; a child that
-            # does not exist yet is not rendered until the owner is known (nothing exists to delete).
-            # apiVersion is STICKY to whatever group this app's child already has (Tier 2 domain rename, memory
-            # project_tier2_domain_rename_plan.md): an existing child keeps the apiVersion it was created with,
-            # a brand-new one (nothing observed yet) is created under catalog.hangar.io.
+            # gitopsRepoUrl and appRepoUrl are built from $scmOwner (00-devcluster-gate.yaml), never a literal owner.
+            # Without a registry record the child keeps the URLs it already has, and a child that does not exist yet is
+            # not rendered until the owner is known. spec.runtime comes from the parent's kind.
             #
-            # Why not a plain literal: Crossplane treats apiVersion as part of a composed resource's identity, so
-            # flipping a literal orphans the existing child and spawns an unready duplicate that fights it over the
-            # same external files (hit live 2026-09-30 across all 8 apps, airframe#30). Sticky means deploying this
-            # changes nothing for an existing app. Same observed-pinning pattern as src-repo.yaml's scaffoldFile.
-            #
-            # Explicit override: the annotation hangar.io/tektoncicd-group on THIS XR (value "hangar"; "idp" was removed in Phase C)
-            # wins over sticky. Migrating one app = set it to "hangar" in the app's xr-request (git), then delete the
-            # old-group child once the new one exists; the new child adopts the same files (the RepositoryFile
-            # children have no Delete policy, so the real files survive). Deleting the child ALONE does not flip an
-            # app: sticky is computed from the observed child, and the parent re-rendered the old group from a stale
-            # view of it within the same second (hit live on skyport-auth, 2026-09-30) - hence the override.
+            # apiVersion follows the observed child (a new child gets catalog.hangar.io), and the annotation
+            # hangar.io/tektoncicd-group: hangar on this XR forces catalog.hangar.io. Crossplane treats a composed
+            # resource's apiVersion as part of its identity, so changing a literal here orphans every app's child at once
+            # and starts an unready duplicate that fights it over the same files. With catalog.idp.io retired, both
+            # paths now resolve to catalog.hangar.io; they stay for the next API group change.
             <<- $obsTektonCicd := index (.observed.resources | default dict) "tektoncicd" | default dict >>
             <<- $tektonCicdApiVersion := dig "resource" "apiVersion" "catalog.hangar.io/v1alpha1" $obsTektonCicd >>
             <<- $tektonCicdGroupOverride := dig "metadata" "annotations" "hangar.io/tektoncicd-group" "" .observed.composite.resource >>
@@ -1006,16 +943,15 @@ spec:
             <<- $targetResourceName := "" >>
             <<- $targetKind := "" >>
             ---
-            # SHARED PARTIAL (compositions/_shared/cicd-onboarding-status/status.yaml): every application composition's
-            # templates/cicd-onboarding-status/status.yaml is a symlink to this file, so the six compositions cannot drift apart
-            # again (review C3: four 'identical' templates had grown four to five variants). Per-composition
-            # differences come in through the variables that templates/cicd-onboarding-status/00-inputs.yaml defines before this
-            # file is concatenated after it: $targetResourceName and $targetKind (the opt-in cloud-target child of the function kinds; empty for the others, which then never see spec.target.enabled). Edit here, run tools/build-compositions, then
-            # tools/test_compositions.py and review every composition's expected/ diff.
-            # Proxies DevClusterReady/CicdOnboarded straight from the composed TektonCICD
-            # child's own status.conditions onto this XR's status. Identical mechanism to
-            # nodejsapplication's own cicd-onboarding-status/status.yaml (straight port, not a
-            # redesign) - see that file's own header for the full "why".
+            # SHARED PARTIAL: every app stack's templates/cicd-onboarding-status/status.yaml (and the function kinds')
+            # is a symlink to this file. Edit here, run tools/build-compositions, then tools/test_compositions.py and
+            # review every linking composition's expected/ diff.
+            #
+            # This step runs after render-github-resources and detect-ready, in its own template scope. It copies the
+            # composed TektonCICD child's DevClusterReady and CicdOnboarded conditions onto this XR, or a False
+            # placeholder while the child has not reported them yet. The inputs file before it sets $targetResourceName
+            # and $targetKind: the function kinds' opt-in cloud-target child, whose TargetReady is copied the same way
+            # when spec.target.enabled is set. The app stacks leave both empty.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $allObserved := .observed.resources | default dict >>
             <<- $childRes := index $allObserved "tektoncicd" | default dict >>

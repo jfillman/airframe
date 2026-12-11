@@ -1,16 +1,6 @@
-# Empty, scaffolded gitops-<app-name> repo - idp/docs/service-catalog-design.md Item 1/2:
-# "gitops-<app-name> gets created here, empty, rather than by item 3 [ApplicationEnvironment]
-# - its lifecycle is app-level (create once)". Just a README for now; the real
-# <cluster>/<env>/values.yaml layout gets populated once ApplicationEnvironment exists.
-#
-# crossplane.io/external-name below - same fix, same reasoning as src-repo.yaml's own
-# header: a cluster rebuild's fresh Repository MR has no external-name, so
-# provider-github tries to Create a repo that already exists on GitHub and 422s. Set to
-# the deterministic gitops-<app> name up front so it Observes/adopts instead.
-#
-# managementPolicies (no "Delete") - same Tier 2 domain-rename finding as src-repo.yaml's
-# own header: no policy at all here defaulted to "*", so deleting this XR would delete
-# the real GitOps repo. Already live-patched on kiac-dev ahead of this landing.
+# The app's gitops-<name> repo, created empty (a README) at onboarding. Each ApplicationEnvironment
+# later writes its own <cluster>/<env>/values.yaml here. The external-name is set up front so that after
+# a cluster rebuild the Repository adopts the existing repo instead of failing to create it.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $visibility := $spec.visibility >>
@@ -31,10 +21,8 @@ spec:
     description: <<printf "GitOps deployment repo for %s - <cluster>/<env>/values.yaml per environment" $xrName | toJson>>
     visibility: <<$visibility>>
     autoInit: true
-    # See src-repo.yaml's own header for why this is explicit, not omitted -
-    # terraform-provider-github's schema default ("enabled") isn't actually
-    # PATCHable on this account's private repos (422, no GHAS entitlement),
-    # unlike an explicit "disabled".
+    # Explicit: left unset, the provider late-inits "enabled", which GitHub refuses to PATCH
+    # on a private repo without Advanced Security (422), so the resource never syncs.
     securityAndAnalysis:
       - secretScanning:
           - status: disabled

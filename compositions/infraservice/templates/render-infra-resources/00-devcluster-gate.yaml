@@ -1,10 +1,6 @@
-# Real Crossplane extra-resources lookup against the cluster registry
-# (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-# moved verbatim (mechanism unchanged) from nodejsapplication's own
-# 00-devcluster-gate.yaml. See that file's own comments for the full "why" behind
-# each piece ($tenantsRepo as registry data not a hardcoded literal, the
-# single-YAML-document structure, etc.) - not re-explained here since the mechanism
-# is identical, just reused for a different XRD.
+# The cluster-registry lookup for spec.devCluster, a copy of the app stacks' shared partial
+# compositions/_shared/render-github-resources/00-devcluster-gate.yaml (see its header). It defines
+# $xrName, $spec, $devCluster, $clusterOk, $tenantsRepo and $scmOwner for the files after it.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $devCluster := $spec.devCluster >>
@@ -15,7 +11,7 @@
 <<- $clusterType := "" >>
 <<- $cicdReady := "" >>
 <<- $tenantsRepo := "" >>
-<<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
+<<- /* scmOwner: the GitHub user or organization the fleet's repos live under, from the registry
        record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
        without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
        owner-dependent objects fall back to what they already observe or wait. */ ->>

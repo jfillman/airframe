@@ -3,18 +3,20 @@
 The six application compositions (`nodejsapplication`, `springbootapplication`, `pythonapplication`,
 `goapplication`, `lambdafunction`, `azurefunction`) compose the same onboarding resources in the
 same way: the dev-cluster registry gate, the SecretStore request committed to the tenants repo, the
-TektonCICD child, and the status step that proxies the child's conditions. Until 2026-10-09 each
-composition carried its own copy of those four templates; review C3 found the "identical" copies
-had grown four to five variants (only NodeJS forwarded `extraGitopsRepos`), and nothing rendered
-them in CI.
+TektonCICD child, and the status step that copies the child's conditions. Copies of these drift apart
+quietly, so each exists once here.
 
-Now there is one file per partial here, and each composition's `templates/<step>/<file>` is a
+There is one file per partial here, and each composition's `templates/<step>/<file>` is a
 **symlink** to it:
 
 ```
-_shared/render-github-resources/00-devcluster-gate.yaml   defines $xrName $spec $devCluster $clusterOk $tenantsRepo; the ExtraResources request
+_shared/render-github-resources/00-devcluster-gate.yaml   defines $xrName $spec $devCluster $clusterOk $tenantsRepo $scmOwner; the ExtraResources request
+_shared/render-github-resources/00-deploy-target.yaml     (the four app stacks) defines $deployTarget and the spec.ecs values
+_shared/render-github-resources/00-scaffold-done.yaml     reads the scaffold ledger into $scaffoldDone (see "Scaffold ledger" below)
 _shared/render-github-resources/secretstore-xr.yaml       the SecretStore xr-request RepositoryFile
 _shared/render-github-resources/tekton-cicd-child.yaml    the TektonCICD child (gitopsRepoUrl only when $hasGitopsRepo)
+_shared/render-github-resources/ecs-target-child.yaml     (the four app stacks) the AwsEcsTarget for dev when deployTarget is aws-ecs
+_shared/render-github-resources/zz-scaffold-ledger.yaml   writes status.scaffold.done (see "Scaffold ledger" below)
 _shared/render-target-resources/00-cloud-identity.yaml    (AwsLambdaTarget, AwsEcsTarget) defines $awsBoundaryArn
                                                           $awsAccountId $saIssuer from the control-plane cluster's
                                                           registry record; the ExtraResources request

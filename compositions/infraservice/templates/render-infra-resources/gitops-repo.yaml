@@ -1,16 +1,7 @@
-# The ONE repo InfraService creates - gitops-infra-<name>, serving a dual role
-# unique to this XRD (see xrds/infraservice.yaml's own header for the full
-# reasoning): it's both the real deploy-target repo (its own
-# <cluster>/<env>/values.yaml per environment, exactly like any app's own
-# gitops-<appName> repo) AND the technical anchor for cicd-yaml-stub.yaml's trivial
-# cicd.yaml, which is what lets tenant-onboarding-applicationset.yaml's own
-# structurally-required $appsrc source resolve to something real instead of a
-# nonexistent src repo.
-#
-# Otherwise a straight copy of nodejsapplication's own gitops-repo.yaml - same
-# crossplane.io/external-name fix (a cluster rebuild's fresh Repository MR has no
-# external-name, so provider-github tries to Create a repo that already exists on
-# GitHub and 422s), same reasoning.
+# The one repo an InfraService creates, gitops-infra-<name>. It holds each environment's
+# <cluster>/<env>/values.yaml, like an app's gitops-<name> repo, and also the zero-stage cicd.yaml
+# (cicd-yaml-stub.yaml) that Glidepath's tenant onboarding reads. The external-name is set up front so
+# that after a cluster rebuild the Repository adopts the existing repo instead of failing to create it.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $visibility := $spec.visibility >>
@@ -22,11 +13,7 @@ metadata:
   annotations:
     <<setResourceNameAnnotation "gitops-repo">>
     crossplane.io/external-name: <<printf "gitops-infra-%s" $xrName>>
-# managementPolicies (no "Delete") - Tier 2 domain-rename finding: this Repository had no
-# managementPolicies at all (full "*" default), so deleting this XR would delete the real
-# GitHub repo, not just a Kubernetes object. See nodejsapplication/templates/render-github-
-# resources/src-repo.yaml's own header for the full writeup. Already live-patched on
-# kiac-dev ahead of this landing.
+# No "Delete": deleting the XR leaves the GitHub repo in place.
 spec:
   managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
   providerConfigRef:

@@ -90,14 +90,11 @@ together with a ValidatingAdmissionPolicy that confines the provider's requests 
 namespaces carrying `hangar.io/agent-run=true`, forbids pod-security label changes and the PR-sweep label, and admits
 only `serviceAccountName: run` Sandboxes (tested against a real kube-apiserver in apron `tests/policy/`).
 
-The policy keys on the provider's identity only, because a provider request carries nothing that says which Object
-asked for it. What remains is: anyone who can create a provider-kubernetes Object can get a run-shaped namespace and
-Sandbox made. Today that is Crossplane itself (only the SecretStore and AgentRun compositions render Objects, with
-fixed kinds) and Crossplane admins (`crossplane-admin`/`crossplane-edit`, which the provider's aggregated roles join).
-A run-shaped namespace gives a pod the identity `system:serviceaccount:agent-r-<id>:run`, which Clearance will treat
-as a run principal once AP-A4 maps it. The Object-specific lever, not shipped here, is a second policy on
-`objects.kubernetes.m.crossplane.io` admitting an Object whose manifest is one of these kinds only from
-`system:serviceaccount:crossplane-system:crossplane` and only with an `AgentRun` owner reference.
+That policy keys on the provider's identity only, because a provider request carries nothing that says which Object
+asked for it. A second policy in the same folder, `autopilot-agentrun-object-origin`, closes the other side: an
+`objects.kubernetes.m.crossplane.io` Object whose manifest is one of these kinds is admitted only from
+`system:serviceaccount:crossplane-system:crossplane` and only with an `AgentRun` owner reference, so neither an admin
+nor another composition can have a run-shaped namespace made ([copy-test step 2b](../../docs/admin/agentrun-copy-test.md#2b-only-crossplane-for-an-agentrun-may-make-a-run-kind-object)).
 
 ## Tests
 

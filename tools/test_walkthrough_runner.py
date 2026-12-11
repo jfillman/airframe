@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AF-7a's own acceptance test for the runner's mechanics (not the live clusters): a step whose
+"""The acceptance test for the runner's mechanics (not the live clusters): a step whose
 verify exits 0 is reported PASS, one that exits non-zero is FAIL and the overall exit code is 1,
 and --render produces the command/expected text without running anything. Live-cluster proof that
 a real walkthrough replays green lives in docs/walkthroughs/*.yaml themselves, run by hand against

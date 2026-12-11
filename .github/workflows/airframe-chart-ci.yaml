@@ -1,14 +1,17 @@
 name: airframe-chart-ci
 
-# AF-10b, AF-2. Two jobs:
-#  - chart:     helm lint + the render tests in charts/airframe-application/tests (no secrets),
-#               plus the AF-2 gates: values.yaml is generated from values.schema.json and must
-#               never drift (--check), description coverage must stay >= 95%, and the compiled
-#               schema must still validate cleanly (0% typo acceptance).
-#  - scorecard: the AI-friendliness scorecard (hangar/tools/airframe-scorecard) compared with
-#               its committed baseline; fails on any regression. It reads the live fleet files,
-#               which live in PRIVATE gitops repos, so it only runs when the FLEET_READ_TOKEN
-#               secret exists. Without it the job skips rather than scoring partial data.
+# Three jobs:
+#  - chart:        helm lint and the render tests in charts/airframe-application/tests, the
+#                  cluster-registry render checks, every generator in --check mode (values.yaml from
+#                  values.schema.json, description coverage >= 95%, the contract, the AppSpec schema,
+#                  component outputs and agents, composition.yaml from templates/) and the tools'
+#                  own tests. No secrets.
+#  - compositions: every composition's render fixtures through the real functions, compared with the
+#                  committed expectations.
+#  - scorecard:    the AI-friendliness scorecard (hangar/tools/airframe-scorecard) compared with its
+#                  committed baseline; fails on any regression. It reads the live fleet files, which
+#                  live in private gitops repos, so it only runs when the FLEET_READ_TOKEN secret
+#                  exists. Without it the job skips rather than scoring partial data.
 
 on:
   pull_request:
@@ -29,9 +32,9 @@ jobs:
       - run: charts/airframe-application/tests/run.sh
       - run: helm lint charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -q 'name: example-dev-alias'"
-      # C9: the infisical block reaches every record, in-cluster URL only on the infisicalHost cluster
+      # the infisical block reaches every record, in-cluster URL only on the infisicalHost cluster
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'infisicalUrl: \"http://infisical.example:31800/api\"' | grep -qx 1"
-      # AP-A1: autopilotReady renders on the control-plane cluster (and its alias), and an upper cluster carrying it fails
+      # autopilotReady renders on the control-plane cluster (and its alias), and an upper cluster carrying it fails
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'autopilotReady: \"true\"' | grep -qx 2"
       - run: "! helm template r charts/cluster-registry -f charts/cluster-registry/tests/autopilot-on-upper.bad.yaml"
       # aws: the account id survives as a 12-digit string (leading zero kept) and becomes the boundary ARN on every record
@@ -41,9 +44,9 @@ jobs:
       # scm: the fleet's GitHub owner reaches every record as scmOwner, and a fleet file without it fails
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'scmOwner: \"example-org\"' | grep -qx 3"
       - run: "! helm template r charts/cluster-registry -f charts/cluster-registry/tests/scm-owner-missing.bad.yaml"
-      # M-1: optional apiServer and caData. A record without them renders byte for byte as before (golden), a record with
-      # them renders both, and an http URL, URL credentials, a non-PEM CA or a private key are refused. The golden was rendered
-      # by Helm 3 and CI's Helm 4 adds a blank line before each `---`, so the diff ignores blank lines (every other byte must match).
+      # optional apiServer and caData: a record without them matches the golden byte for byte, a record with them renders
+      # both, and an http URL, URL credentials, a non-PEM CA or a private key are refused. Helm 4 adds a blank line before
+      # each `---` that Helm 3 does not, so the golden diff ignores blank lines (every other byte must match).
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | diff -B - charts/cluster-registry/tests/clusters.example.golden.yaml"
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/endpoint.example.yaml | grep -c '  apiServer: \"https://' | grep -qx 3"
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/endpoint.example.yaml | grep -c '  caData: ' | grep -qx 3"
@@ -58,27 +61,22 @@ jobs:
       # AppSpec's config block is generated from the chart's human-owned values; stale = fail
       - run: python3 tools/gen_appspec_schema.py --check
       - run: python3 tools/test_appspec_schema.py
-      # Every scaffolded cicd.yaml uses Glidepath's current deploy.environments shape (ADR-0019).
+      # Every scaffolded cicd.yaml uses Glidepath's deploy.environments shape.
       - run: python3 tools/test_scaffold_cicd_shape.py
       # Every rendered EC2 description uses only the characters EC2 accepts.
       - run: python3 tools/test_ec2_descriptions.py
-      # A3: every xrds/*.meta.yaml sidecar agrees with its composition renders (11 seeded drifts must be caught),
+      # every xrds/*.meta.yaml sidecar agrees with its composition renders (seeded drifts must be caught),
       # and airframe-verify's step runners work against a fake cluster and a fake Dex
       - run: python3 tools/test_sidecars.py
       - run: python3 tools/gen_component_agents.py --check
       - run: python3 tools/test_airframe_verify.py
 
-  # C3: every composition's render fixtures (compositions/*/example/cases.yaml) through the real
-  # functions with `crossplane render` (the runner has Docker; locally without Docker the same
-  # test runs through tools/render-pipeline), compared with the committed expectations.
-  # C3/C7: every composition's render fixtures (compositions/*/example/cases.yaml) through the real
+  # Every composition's render fixtures (compositions/*/example/cases.yaml) through the real
   # functions, compared with the committed expectations. The functions run as containers started
   # here so function-auto-ready can carry --feature-gates=CELHealthcheckCustomizations=true (the
   # catalog's readiness rules are CEL); tools/render-pipeline drives them over gRPC exactly as a
-  # developer does locally. crossplane render's Docker runtime cannot pass that flag and its
-  # Development runtime did not engage on the runner (containers started anyway, renders hung), so
-  # the harness is the CI renderer; its output was cross-checked against crossplane render on every
-  # case before the feature gate was needed (airframe#65).
+  # developer does locally. crossplane render cannot be the gate: its Docker runtime cannot pass
+  # that flag and its Development runtime did not engage on the runner.
   compositions:
     runs-on: ubuntu-latest
     steps:
@@ -89,7 +87,7 @@ jobs:
       - name: function-dex unit tests
         working-directory: functions/function-dex
         run: pip install click && python3 -m unittest tests.test_fn
-      # function-agentrun (AgentRun, AP-A3): compose() and the gRPC wrapper; its render fixtures run below
+      # function-agentrun: compose() and the gRPC wrapper; its render fixtures run below
       - name: function-agentrun unit tests
         working-directory: functions/function-agentrun
         run: python3 -m unittest tests.test_compose tests.test_fn
@@ -144,7 +142,7 @@ jobs:
           pip install pyyaml jsonschema
           B=$(ls tech/hangar/tools/airframe-scorecard/baseline-*.json | sort | tail -1)
           python3 tech/hangar/tools/airframe-scorecard/scorecard.py --tech tech --baseline "$B"
-      - name: AF-2 mutation test against the live fleet
+      - name: values-schema mutation test against the live fleet
         if: env.HAS_TOKEN == 'true'
         run: |
           pip install pyyaml jsonschema

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AF-7a: replay an executable walkthrough (docs/walkthroughs/*.yaml) against the real clusters.
+"""Replay an executable walkthrough (docs/walkthroughs/*.yaml) against the real clusters.
 
 Each step's `verify` is a real, idempotent shell command - exit 0 means that step's claim (an XR
 is Synced/Ready, a pod is Running, an endpoint answers as documented) still holds right now. This
@@ -35,7 +35,7 @@ Where each comes from, highest precedence first:
 A run that needs a cluster name nobody gave stops with exit 2 and says which. --render never fails on a
 missing name: it prints the placeholder as <dev-cluster>, <prod-context>, ... instead.
 
-A walkthrough with no placeholders (the pre-placeholder format) runs exactly as before.
+A walkthrough with no placeholders runs as written.
 
 Exit 0 = every step passed ("replays green"), 1 = at least one step failed, 2 = usage/config error.
 """

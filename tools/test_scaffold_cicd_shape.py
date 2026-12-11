@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Every cicd.yaml an app composition scaffolds uses Glidepath's current environment shape.
 
-Glidepath's glidepath-app chart refuses the pre-ADR-0019 keys (deploy.lowerEnvironments, upperEnvironments,
-promotionOrder) with a render error, so a scaffold still writing them leaves a brand-new app's <app>-cicd Argo CD
-application unable to sync (found 2026-10-17 on smoke-ecs: every app scaffold still wrote them). This reads the
+Glidepath's glidepath-app chart refuses the retired keys (deploy.lowerEnvironments, upperEnvironments,
+promotionOrder) with a render error, so a scaffold writing them leaves a brand-new app's <app>-cicd Argo CD
+application unable to sync. This reads the
 cicd.yaml content out of each composition's committed render expectations (example/expected/*.yaml, kept in step with
 the templates by test_compositions.py) and checks deploy.environments: a non-empty list, in promotion order, of
 {name, tier: ground|flight}, and none of the retired keys. A stub with no `deploy` block at all (InfraService: an

@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""One builder for every Composition's inline templates (review C3).
+"""One builder for every Composition's inline templates.
 
 A Composition in this catalog is `source: Inline`: each function-go-templating step carries its Go
 template as a block scalar inside composition.yaml, the committed, GitOps-tracked artifact. The
 maintainable source of that block is the step's directory under templates/ (one file per composed
-resource, concatenated with `---`). Until 2026-10-09 each composition had its own copy of the
-script that did the concatenation, nothing checked that composition.yaml still matched templates/,
-and the proof that a template change was built was "someone ran the script".
+resource, concatenated with `---`).
 
 This tool regenerates the inline block of every templating step from templates/ and leaves every
 other byte of composition.yaml alone (its header prose, step order, delimiters, the other steps):
@@ -16,14 +14,14 @@ the file is the source of its own structure, templates/ is the source of its tem
     tools/build-compositions redis slo       # just these
     tools/build-compositions --check         # exit 1 if any committed composition.yaml is stale (CI)
 
-Layouts (both existed before this tool; it supports exactly these):
+Two layouts are supported:
   per-step   templates/<step name>/*.yaml for each function-go-templating step   (nodejsapplication, ...)
   flat       templates/*.yaml, and exactly one function-go-templating step       (redis, slo, ...)
 Files are concatenated in sorted order, each followed by `---`, indented to sit under `template: |`
-(12 spaces; blank lines stay empty), byte-for-byte what the per-composition scripts produced, so
-`--check` passed on the whole catalog the day this replaced them.
+(12 spaces; blank lines stay empty). Each composition's build-composition.sh is a shim that calls
+this tool for its own directory.
 
-Compositions with no templates/ directory (dex, rolloutwatch: hand-written, function-backed) are
+Compositions with no templates/ directory (agentrun, dex, rolloutwatch: function-backed) are
 left alone and listed as such.
 """
 import argparse
@@ -50,8 +48,8 @@ def templating_steps(comp_yaml: dict) -> list[str]:
 
 
 def render_block(files: list[Path]) -> str:
-    """The exact bytes the old scripts produced: `cat f; echo ---` per file, trailing newlines
-    trimmed, one newline added, then every line prefixed with 12 spaces and blank lines emptied."""
+    """`cat f; echo ---` per file, trailing newlines trimmed, one newline added, then every line
+    prefixed with 12 spaces and blank lines emptied."""
     combined = ""
     for f in files:
         text = f.read_text()

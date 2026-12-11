@@ -4,9 +4,8 @@
 # (Lambda rejects multi-architecture indexes, hence crane's --platform). Same two images and the
 # same login dance as Glidepath's deploy-lambda.yaml, with the same credentials: the Job runs as the
 # ServiceAccount glidepath-cloud-deployer and assumes this target's deploy role (deploy-role.yaml) with a
-# projected token. Nothing is stored. There is no access-key mode any more (removed 2026-10-16, after phase 4 of
-# the deploy federation): on a cluster whose registry lacks the AWS account, the boundary or the issuer, no Job is
-# created and TargetReady says AwsLambdaTargetNeedsWebIdentity.
+# projected token. Nothing is stored, and there is no access-key mode: on a cluster whose registry lacks the AWS
+# account, the boundary or the issuer, no Job is created and TargetReady says AwsLambdaTargetNeedsWebIdentity.
 #
 # Created once the Repository has been observed with its URL and the deploy role with its ARN.
 # A Job's pod template is immutable, so a later change of spec.runtime or spec.architecture cannot
@@ -29,15 +28,12 @@
 <<- $deployRoleArn := dig "resource" "status" "atProvider" "arn" "" $deployRoleObs >>
 <<- $repoObs := index (.observed.resources | default dict) "ecr-repository" | default dict >>
 <<- $repoUrl := dig "resource" "status" "atProvider" "repositoryUrl" "" $repoObs >>
-<<- /* Once the Job exists, keep rendering it: dropping it from the desired state makes Crossplane delete it, and a
-       Job's pod template cannot be updated in place. Incident 2026-10-16: the federation switch dropped smoke-fn's Job
-       for one reconcile while its deploy role did not exist yet, and (before v0.3.144) the function, URL and
-       permission went with it. Nor may it hang on an observed value that can be missing for a reconcile (an informer
-       resync, an etcd stall: on 2026-10-16 a missing Repository URL deleted both of kiac-dev's Jobs twice). The
-       repository URL and the role ARN come back from the Job's own spec, which this template wrote; and the Job is
-       rendered even if that fails too: a wrong spec is an apply error, a missing one is a deletion. A Job created by
-       the old access-key mode (before v0.3.147) renders as an apply error ("field is immutable"); delete it and the
-       next reconcile creates a web-identity one. */ ->>
+<<- /* Once the Job exists, keep rendering it: dropping it from the desired state makes Crossplane delete it (and
+       re-run it), and a Job's pod template cannot be updated in place. Nor may it hang on an observed value that can
+       be missing for a reconcile (an informer resync, an etcd stall). The repository URL and the role ARN come back
+       from the Job's own spec, which this template wrote; and the Job is rendered even if that fails too: a wrong spec
+       is an apply error, a missing one is a deletion. docs/admin/cloud-credentials.md, "never gate what already
+       exists", has the rule and the incident behind it. */ ->>
 <<- $jobObs := index (.observed.resources | default dict) "bootstrap-job" | default dict >>
 <<- if $jobObs >>
 <<- range (dig "resource" "spec" "template" "spec" "containers" list $jobObs) >>

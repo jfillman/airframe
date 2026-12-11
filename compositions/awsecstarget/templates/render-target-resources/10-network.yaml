@@ -1,7 +1,7 @@
 # network.mode: create (the default) - a dedicated, self-contained place for the task to run: one
 # VPC, one public subnet in one availability zone, an internet gateway, a default route and a
 # security group that opens containerPort to the internet. Deleting the XR removes all of it.
-# network.mode: existing renders nothing here; service.yaml uses the ids from spec instead.
+# network.mode: existing renders nothing here; 20-ecs.yaml uses the ids from spec instead.
 #
 # An allow-all egress rule IS composed, on purpose: AWS gives every new security group an allow-all
 # egress rule, but the Upbound provider (upjet over terraform-provider-aws) revokes it unconditionally
@@ -191,8 +191,8 @@ spec:
     toPort: 0
     cidrBlocks:
       - 0.0.0.0/0
-    # EC2 descriptions allow only a-z A-Z 0-9 space and ._-:/()#,@[]+=&;{}!$* - no apostrophe (2026-10-17: "the
-    # app's own calls" made AuthorizeSecurityGroupEgress fail with InvalidParameterValue). tools/test_ec2_descriptions.py.
+    # EC2 descriptions allow only a-z A-Z 0-9 space and ._-:/()#,@[]+=&;{}!$* - no apostrophe, or
+    # AuthorizeSecurityGroupEgress fails with InvalidParameterValue. tools/test_ec2_descriptions.py checks every one.
     description: <<printf "%s outbound - image pull, logs and the calls the app makes" $family | toJson>>
     securityGroupIdRef:
       name: <<$xrName>>-sg

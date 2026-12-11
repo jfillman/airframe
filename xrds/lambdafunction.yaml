@@ -8,11 +8,9 @@
 # function, its ECR repository and its roles for the dev environment. Otherwise the function
 # must already exist (package type Image), for example as a stand-alone AwsLambdaTarget XR.
 #
-# No gitops-<app> repo is created: there is no Flight environment (no Helm chart), and
-# Glidepath renders the release Application only for apps that declare a release stage, which
-# the starter cicd.yaml does not. TektonCICD still requires a gitopsRepoUrl, so one is passed
-# by the same naming convention; it points at a repo that does not exist. Unverified whether
-# anything reads it for this kind of app; see compositions/lambdafunction/example/README.md.
+# No gitops-<app> repo is created: there is no Flight environment (no Helm chart), and the
+# TektonCICD child gets no gitopsRepoUrl ($hasGitopsRepo is false in 00-inputs.yaml), which
+# Glidepath reads as "this app has no gitops repo".
 #
 # The Component this produces should carry the Tower catalog annotations
 # hangar.io/service-class: function and hangar.io/deploy-target: aws-lambda
@@ -33,7 +31,7 @@ spec:
     plural: lambdafunctions
     singular: lambdafunction
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: lambdafunctions.catalog.hangar.io
   versions:

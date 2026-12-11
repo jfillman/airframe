@@ -654,7 +654,7 @@ spec:
 
             <<- end >>
             ---
-            # Opt-in (spec.target.enabled, 2026-10-08): composes an AzureContainerAppTarget child - the resource
+            # Opt-in (spec.target.enabled): composes an AzureContainerAppTarget child - the resource
             # group, Container Apps environment and app with public ingress this function deploys into - from
             # this XR's own appName/resourceGroup/runtime, the same values cicd-yaml.yaml scaffolds into the
             # deploy block, so the three can never disagree. The child CREATES and owns spec.resourceGroup

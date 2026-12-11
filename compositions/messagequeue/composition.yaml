@@ -72,7 +72,7 @@ spec:
             # $acct, the AWS account, builds the queue ARNs the redrive policy and the grants name before the queue
             # exists. It comes from the cluster registry ($awsAccountId, 00-cloud-identity.yaml) and, when the registry
             # can't be read for a reconcile, from the observed queue's own ARN: an input that can be missing for one
-            # reconcile must never drop a composed resource (incident 2026-10-16, see awslambdatarget).
+            # reconcile must never drop a composed resource (docs/admin/cloud-credentials.md, "never gate what already exists").
             #
             # Consumers: each spec.consumers[] entry is looked up as an AwsLambdaTarget XR of that name in this
             # namespace (the ExtraResources below). Its function and execution role names follow that target's own
@@ -462,7 +462,7 @@ spec:
             # $acct, the AWS account, builds the queue ARNs the redrive policy and the grants name before the queue
             # exists. It comes from the cluster registry ($awsAccountId, 00-cloud-identity.yaml) and, when the registry
             # can't be read for a reconcile, from the observed queue's own ARN: an input that can be missing for one
-            # reconcile must never drop a composed resource (incident 2026-10-16, see awslambdatarget).
+            # reconcile must never drop a composed resource (docs/admin/cloud-credentials.md, "never gate what already exists").
             #
             # Consumers: each spec.consumers[] entry is looked up as an AwsLambdaTarget XR of that name in this
             # namespace (the ExtraResources below). Its function and execution role names follow that target's own

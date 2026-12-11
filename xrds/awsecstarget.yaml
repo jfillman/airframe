@@ -1,4 +1,4 @@
-# Cloud-target XRD (2026-10-08): the minimum AWS infrastructure Glidepath's `deploy.target:
+# Cloud-target XRD: the minimum AWS infrastructure Glidepath's `deploy.target:
 # aws-ecs` needs to exist before an app can deploy - deploy-ecs.yaml only registers a new task
 # definition revision with the built image and updates an EXISTING service, so the cluster, the
 # task definition family (named <appName>-<env> by Glidepath's own default), the container inside
@@ -9,8 +9,9 @@
 # group), so a target is self-contained and deleting the XR removes everything; `network.mode:
 # existing` uses subnets and security groups you already have instead.
 #
-# Stand-alone and disposable, requested as its own XR in tenants/<app>/xr-requests/. Not composed
-# by any app XRD. The service and task definition are composed WITHOUT the Update management
+# Disposable, requested as its own XR in tenants/<app>/xr-requests/ (one per environment), or
+# composed as <app>-dev by an application XR created with spec.deployTarget: aws-ecs. The
+# service and task definition are composed WITHOUT the Update management
 # policy: Glidepath rotates task-definition revisions and re-points the service on every deploy,
 # and Crossplane must never revert that to the placeholder.
 #
@@ -36,7 +37,7 @@ spec:
     plural: awsecstargets
     singular: awsecstarget
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: awsecstargets.catalog.hangar.io
   versions:

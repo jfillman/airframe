@@ -712,7 +712,7 @@ spec:
 
             <<- end >>
             ---
-            # Opt-in (spec.target.enabled, 2026-10-08): composes an AwsLambdaTarget child - the ECR repository,
+            # Opt-in (spec.target.enabled): composes an AwsLambdaTarget child - the ECR repository,
             # execution role, bootstrap, function and public URL this app deploys into - from this XR's own
             # functionName/region/architecture/runtime, the same values cicd-yaml.yaml scaffolds into the deploy
             # block, so the three can never disagree. A normal child XR composed directly, like the TektonCICD

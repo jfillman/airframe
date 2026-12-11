@@ -1,22 +1,18 @@
 """Notification backends for a completed HolmesGPT diagnosis.
 
-notify_all() fires exactly once per dispatch, from dispatch.py's main(), only
-after a real Holmes result comes back (never on transport-level failures -
-Holmes unreachable, a non-2xx before any body exists - those surface as the
-Job's own Failed status instead, same as before this file existed).
+notify_all() runs once per dispatch, from dispatch.py's main(), only after
+Holmes returns a result. Transport failures (Holmes unreachable, a non-2xx
+status) fail the Job instead and notify no one.
 
-Config is env-var driven, one NOTIFY_<BACKEND>_ENABLED flag per backend plus
-whatever else that backend needs (e.g. Slack's NOTIFY_SLACK_CHANNEL,
-SLACK_WEBHOOK_URL) - set by function-rollout-watcher's build_diagnosis_job()
-from the RolloutWatch XR's own spec.notifications, which in turn comes from
-airframe-application's chart values (notifications.slack.*), mirroring
-platform-cicd's own cicd.yaml notifications.slack.{enabled,channel} shape -
-see that project's docs/archive/2026-08-18-pre-refactor/notifications.md.
+Config is env-var driven: one NOTIFY_<BACKEND>_ENABLED flag per backend plus
+what that backend needs (Slack: NOTIFY_SLACK_CHANNEL, SLACK_WEBHOOK_URL).
+function-rollout-watcher's build_diagnosis_job() sets them from the
+RolloutWatch XR's spec.notifications, which the airframe-application chart
+fills from the app's notifications.slack values.
 
-Adding a new backend (e.g. PagerDuty, once it's real): implement Notifier,
-add a NOTIFY_<NAME>_ENABLED branch to notify_all() below, thread the
-corresponding spec.notifications.<name>.* fields through fn.py the same way
-Slack's already are. See PagerDutyNotifier below for the shape a stub takes.
+Adding a backend: implement Notifier, add a NOTIFY_<NAME>_ENABLED branch to
+notify_all(), and pass spec.notifications.<name> fields through fn.py the way
+Slack's are. PagerDutyNotifier shows the shape of a stub.
 """
 
 import os
@@ -49,29 +45,23 @@ def _truncate(text: str, limit: int = _SLACK_TEXT_LIMIT) -> str:
 
 
 def _escape_code_fence(text: str) -> str:
-    """Real bug caught live: Holmes' pr_description routinely quotes its own
-    evidence (log lines, error output) in ``` fences - wrapping that text
-    verbatim in this module's OWN outer ``` fence let the embedded fence
-    close it early, splitting one intended text box into several broken
-    fragments in Slack. A zero-width space after the first backtick of any
-    3+-backtick run defeats Slack's fence matching while staying visually
-    identical to a human reader - safe for runs of any length, not just
-    exactly 3.
+    """Break up ``` runs so quoted evidence cannot close this module's own fence.
+
+    Holmes' pr_description often quotes logs in ``` fences; wrapped verbatim in
+    the outer fence, the first embedded one closes it and Slack splits the box.
+    A zero-width space after the first backtick of any run of three or more
+    defeats Slack's fence matching and looks the same to a reader.
     """
     return re.sub(r"`{3,}", lambda m: "`​" + m.group(0)[1:], text)
 
 
 class SlackNotifier(Notifier):
-    """POSTs to a Slack Incoming Webhook, Block Kit, following platform-cicd's
-    own docs/admin/design-language.md exactly rather than inventing a new
-    style: attachments[0].color for the accent bar (muted red, #B91C1C -
-    always here, never the blue "success" variant, since a diagnosis dispatch
-    only ever happens because a Rollout already went Degraded/Error - there's
-    no "success" case for this notifier to distinguish), a single `⚠` on the
-    header, same field vocabulary (App / App Namespace / Repo), verbose
-    free-text (root cause, PR title+description) fenced in a code-block
-    section rather than crammed into a field - Slack fields aren't meant for
-    paragraphs and visually flatten them.
+    """POSTs to a Slack Incoming Webhook, Block Kit, in the same style as
+    Glidepath's pipeline notifications: a muted red accent bar (#B91C1C;
+    a diagnosis only ever follows a Degraded or Error Rollout, so there is
+    no success colour), a single `⚠` on the header, the App / App Namespace /
+    Repo fields, and the long free text (root cause, PR title and
+    description) in a code-block section rather than a field.
 
     channel is optional - only takes effect if the workspace's webhook app
     allows overriding its configured default channel; Slack silently ignores
@@ -143,8 +133,7 @@ class SlackNotifier(Notifier):
 
 
 class PagerDutyNotifier(Notifier):
-    """Not yet implemented - stub showing the extension point the user asked
-    for, not a real integration.
+    """Not implemented: a stub showing where a second backend plugs in.
 
     Would need PAGERDUTY_ROUTING_KEY (an Events API v2 integration key - the
     PagerDuty analogue of Slack's webhook URL) and a real POST to
@@ -200,8 +189,7 @@ def _try_send(notifier: Notifier, rollout_name: str, rollout_namespace: str, res
     except Exception as e:  # noqa: BLE001 - deliberately broad, see notify_all's own docstring
         print(f"WARNING: {type(notifier).__name__} notification failed: {e}", file=sys.stderr)
     else:
-        # Success was previously silent - indistinguishable in the Job's own logs
-        # from "this backend was never enabled" without cross-referencing env vars.
+        # Log success too, so the Job's log tells "sent" apart from "never enabled".
         print(f"{type(notifier).__name__} notification sent", file=sys.stderr)
 
 

@@ -1,51 +1,21 @@
-# Rendered by function-go-templating (source: Inline, see composition.yaml/
-# build-composition.sh), using double-angle-bracket delimiters
-# (see composition.yaml). Generates Sloth's own CRD (sloth.slok.dev/v1
-# PrometheusServiceLevel) instead of a PrometheusRule directly - Sloth's own
-# controller (gitops-cluster-dev/10-crds-operators/sloth/) does the
-# spec->PrometheusRule translation, including the full canonical Google SRE
-# workbook multi-window-multi-burn-rate pattern (page + ticket tiers) with no
-# burn-rate fields needed from us at all.
+# Rendered by function-go-templating with double-angle-bracket delimiters (see composition.yaml). Sloth's controller turns
+# this PrometheusServiceLevel into a PrometheusRule with the full multi-window burn-rate pattern (page and
+# ticket tiers); nothing here computes burn rates.
 #
-# NOTE: never write two literal `<` or `>` characters adjacent to each other
-# anywhere in this file outside a real action, including in comments - the
-# lexer scans raw text for the delimiter pair regardless of YAML comment
-# syntax, and an accidental empty action fails the whole render (bit us once
-# already on the previous hand-rolled version of this file).
+# Never write two `<` or `>` characters next to each other outside a real action, comments included: the
+# lexer scans raw text for the delimiter pair, and an accidental empty action fails the whole render.
 #
-# `{{.window}}` in errorQuery/totalQuery below is Sloth's OWN Go-template
-# placeholder syntax (not ours) - it must reach the PrometheusServiceLevel
-# object completely literally, for Sloth's controller to substitute per-window
-# at generation time. Because this Composition step uses double-angle-bracket
-# delimiters instead of Go template's curly-brace default (see
-# composition.yaml), that text passes straight through untouched - same
-# mechanism that already protects Prometheus's own {{ $value }} alert-
-# annotation syntax elsewhere in this catalog.
+# `{{.window}}` in errorQuery/totalQuery is Sloth's own placeholder; it passes through untouched because
+# this step does not use {{ }}.
 #
-# metadata.labels: release: kube-prometheus-stack below is not decorative -
-# it's the ONLY thing that makes kube-prometheus-stack's Prometheus actually
-# load the PrometheusRule Sloth generates from this object. Confirmed live by
-# reading Sloth's own source (internal/plugin/k8stransform/
-# prom_operator_prometheus_rule_v1/plugin.go's `u.SetLabels(kmeta.Labels)`,
-# fed by internal/app/kubecontroller/handler.go from THIS object's own
-# metadata.labels): Sloth's `sloth.extraLabels` Helm value (also set to
-# release=kube-prometheus-stack, see the sloth Application) only stamps that
-# label onto each individual generated recording/alert RULE's own `labels:`,
-# never onto the generated PrometheusRule K8s OBJECT's metadata.labels, which
-# is what Prometheus's ruleSelector actually matches on. Without this, `kubectl
-# get prometheusrule` shows the object created, `status.promOpRulesGenerated:
-# true` looks healthy, and Prometheus simply never loads it - no error
-# anywhere. (Also hit live: kubelet's ConfigMap-volume propagation into the
-# Prometheus pod lagged ~35 minutes on this cluster before the rules actually
-# appeared in Prometheus's own /api/v1/rules - not a bug in this template, but
-# worth knowing before assuming a fresh SLO isn't working.)
+# metadata.labels release: kube-prometheus-stack is what makes Prometheus load the generated rules: Sloth
+# copies this object's labels onto the PrometheusRule it generates, and Prometheus's ruleSelector matches
+# on that label. (Sloth's extraLabels setting only labels the individual rules inside, not the object.)
+# Without it the PrometheusRule exists, status.promOpRulesGenerated is true, and Prometheus never loads it.
 #
-# Readiness: Sloth's PrometheusServiceLevel never sets status.conditions[type=Ready] (confirmed
-# live; it only sets its own fields such as promOpRulesGenerated), so a plain function-auto-ready
-# would leave the SLO XR at Ready=False/Creating forever. The rule that counts it ready once
-# promOpRulesGenerated is true is a CEL expression in compositions/_shared/readiness-context.yaml,
-# read by this composition's detect-ready step (review C7). It replaced a per-template
-# gotemplating.fn.crossplane.io/ready annotation and the index-walk that fed it (v0.3.60-v0.3.127).
+# Readiness: Sloth never sets a Ready condition, so the SLO XR counts this object ready once
+# status.promOpRulesGenerated is true. That rule is CEL in compositions/_shared/readiness-context.yaml,
+# read by the composition's detect-ready step.
 <<- $spec := .observed.composite.resource.spec >>
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
@@ -93,7 +63,7 @@
 <<- $errorQuery := "" >>
 <<- $totalQuery := "" >>
 <<- if eq $indicator.type "availability" >>
-<<- /* `or vector(0)`: with zero error events (the healthy case) the filtered rate() matches no series at all, so the bare sum() is an EMPTY vector, and Sloth's generated error-ratio (error/total) empty-propagates - every recording rule evaluates ok but produces no data, exactly when nothing is wrong. vector(0) makes "no error series" read as 0 errors. (Latency SLIs don't need it: total minus under-threshold always has a series.) Verified live: bare form returns [], wrapped form returns 0 and the full ratio evaluates to 0. */ ->>
+<<- /* `or vector(0)`: with zero error events (the healthy case) the filtered rate() matches no series at all, so the bare sum() is an EMPTY vector, and Sloth's generated error-ratio (error/total) empty-propagates - every recording rule evaluates ok but produces no data, exactly when nothing is wrong. vector(0) makes "no error series" read as 0 errors. (Latency SLIs do not need it: total minus under-threshold always has a series.) */ ->>
 <<- $errorQuery = printf "(sum(rate(%s{%s,%s,%s}[{{.window}}]))) or vector(0)" $indicator.metric $scope $indicator.totalFilter $indicator.errorFilter >>
 <<- $totalQuery = printf "sum(rate(%s{%s,%s}[{{.window}}]))" $indicator.metric $scope $indicator.totalFilter >>
 <<- else >>
@@ -112,61 +82,12 @@ metadata:
 spec:
   service: <<$service | toJson>>
   slos:
-    # 2026-09-15: an SLO's own name+service are chosen by whoever authors the
-    # SLO XR, and are (deliberately - see the XRD's own comment on why we
-    # don't force uniqueness) commonly IDENTICAL across environments, e.g.
-    # the same "checkout-api-liveness-latency"/"checkout-api" promoted to
-    # both prod and a new proofing env. Without something making this value
-    # differ per environment, Sloth's generated recording/alert rules carry
-    # only sloth_service/sloth_slo/sloth_id - identical between environments
-    # - so two independently-evaluated PrometheusRule objects (one per
-    # namespace) write to what Prometheus sees as the SAME series, whichever
-    # evaluates last silently winning. Confirmed live 2026-09-15 against
-    # kiac-prod's real checkout-api SLOs in app-checkout-api-prod/
-    # app-checkout-api-proofing before this fix.
-    #
-    # FIRST attempt at this fix (same day) added a `labels: {namespace:
-    # ...}` block instead of touching `name` here - Sloth's own field for
-    # exactly this ("Labels are the Prometheus labels that will have all the
-    # recording and alerting rules for this specific SLO", confirmed against
-    # the live CRD schema). That fixed the leaf recording rules (each
-    # correctly showed its own namespace and its own correct value) but
-    # broke every rule Sloth computes by DIVIDING two of its own recording
-    # rules together (slo:current_burn_rate:ratio, slo:sli_error:
-    # ratio_rate30d) - confirmed live: both went health=err, "found
-    # duplicate series for the match group {sloth_id=..., sloth_service=...,
-    # sloth_slo=...}... many-to-many matching not allowed". Sloth's own
-    # generated PromQL joins strictly `on(sloth_id, sloth_service,
-    # sloth_slo)` - a label OUTSIDE that fixed set doesn't disambiguate its
-    # OWN internal arithmetic, it just adds an extra tag riding along on
-    # what Prometheus still sees as two equally-valid matches for that
-    # three-label key, once both environments' rules share that same key.
-    #
-    # Real fix: make the value INSIDE that fixed match key differ per
-    # environment, not add a label outside it. `name` (which sloth_slo and
-    # sloth_id are both built from) is the natural place.
-    #
-    # SECOND attempt at this fix (same day) used `/` as the separator
-    # (`<xrName>/<namespace>`) - reasonable against Kubernetes' own naming
-    # rules (a namespace can never contain `/`, so it can't collide with a
-    # legitimately-named XR), but Sloth v0.16.0 validates its OWN SLO name
-    # against a stricter charset than Kubernetes does: confirmed live, every
-    # SLO using a `/`-suffixed name got rejected at Sloth's controller
-    # ("invalid SLO ID: name must start and end with an alphanumeric and can
-    # only contain alphanumeric, '.', '_', and '-'"), leaving
-    # promOpRulesGenerated: false and the SLO stuck at Ready: False
-    # (Creating) - a harder failure than the first attempt's (that one at
-    # least generated rules, just ambiguous ones; this one generates
-    # nothing).
-    #
-    # `_` is in Sloth's own allowed set AND (like `/`) is guaranteed never to
-    # appear in a Kubernetes namespace name (DNS-1123 label: lowercase
-    # alphanumeric and `-` only, no underscores) - satisfies both
-    # constraints at once, unlike `/` which only satisfied the Kubernetes
-    # one. dashboard-configmap.yaml's own sloth_slo-matching queries need
-    # this exact same suffix convention (see that file's own comment) - as
-    # does Tower's query-building (SlosTab.tsx's selectorFor,
-    # sloTransitionPoll.ts).
+    # The Sloth SLO name is <xrName>_<namespace>. The same SLO name is normal in several environments,
+    # and Sloth's rules carry only sloth_id, sloth_service and sloth_slo, and join its own ratio rules on
+    # exactly those labels. Without the namespace in the name, two environments' rules write the same
+    # series; an extra label outside that set breaks Sloth's joins instead. `_` because Sloth accepts only
+    # alphanumerics, `.`, `_` and `-` in a name, and a namespace can never contain `_`, so it cannot
+    # collide. dashboard-configmap.yaml and Tower's SLO queries use the same suffix.
     - name: <<printf "%s_%s" $xrName $xrNamespace | toJson>>
       objective: <<$objective>>
       sli:

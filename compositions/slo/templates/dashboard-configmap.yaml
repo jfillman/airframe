@@ -1,61 +1,21 @@
-# Rendered by function-go-templating (source: Inline, see composition.yaml/
-# build-composition.sh), using double-angle-bracket delimiters
-# (see composition.yaml). `grafana_dashboard: "1"` label matches kube-prometheus-
-# stack's Grafana sidecar config (label=grafana_dashboard, labelValue="1",
-# searchNamespace=ALL - verified live), so this ConfigMap is auto-discovered
-# regardless of which namespace the owning SLO XR (and therefore this
-# ConfigMap) lands in. Sloth itself doesn't generate dashboards in its
-# Kubernetes-controller/operator mode (confirmed against its Helm chart's
-# deployment args - only `kubernetes-controller`, no dashboard-related flag;
-# dashboard generation is a separate CLI-only feature) - this ConfigMap is
-# still ours to render.
+# Rendered by function-go-templating with double-angle-bracket delimiters (see composition.yaml). The Grafana dashboard
+# for one SLO. Sloth generates no dashboards in controller mode, so this one is ours. The
+# `grafana_dashboard: "1"` label is what kube-prometheus-stack's Grafana sidecar looks for, in every
+# namespace.
 #
-# NOTE: never write two literal `<` or `>` characters adjacent to each other
-# anywhere in this file outside a real action, including in comments - the
-# lexer scans raw text for the delimiter pair regardless of YAML comment
-# syntax, and an accidental empty action fails the whole render.
+# Never write two `<` or `>` characters next to each other outside a real action, comments included: the
+# lexer scans raw text for the delimiter pair, and an accidental empty action fails the whole render.
 #
-# The dashboard JSON below is static literal text with small single-line
-# substitutions piped through toJson - never raw interpolation into a
-# hand-quoted JSON string, since service/slo values containing a literal quote
-# character would otherwise break the JSON. Keeping the surrounding JSON
-# structure itself static (not built as a nested Sprig dict) avoids YAML
-# block-scalar indentation risk entirely, since none of the substitutions
-# introduce their own newlines.
+# The JSON is static text with single-line values piped through toJson, never interpolated into a
+# hand-quoted string, so a quote in a service or SLO name cannot break it.
 #
-# Metric names/labels below are Sloth's own (confirmed live against a real
-# generated PrometheusRule, not guessed from docs - Sloth's docs site didn't
-# actually document these): `sloth_slo`/`sloth_service` identify the series
-# (deliberately NOT `sloth_id`, which is derived from the
-# PrometheusServiceLevel object's own name - prometheusservicelevel.yaml
-# names that object `<xrName>-slo`, an implementation detail this dashboard
-# shouldn't need to know about). `slo:sli_error:ratio_rate5m` is the 5m SLI
-# error ratio; `slo:objective:ratio` and `slo:period_error_budget_remaining:
-# ratio` are Sloth's own metadata recording rules - the budget-remaining one
-# in particular replaces a hand-rolled formula the previous (pre-Sloth)
-# version of this template computed itself.
-#
-# $slothSlo (2026-09-15) is `<xrName>_<namespace>`, not the bare xrName -
-# see prometheusservicelevel.yaml's own comment for the full story: the
-# SLO's name is commonly identical across environments by design, so the
-# PrometheusServiceLevel template suffixes its own `slos[].name` (what
-# actually becomes the sloth_slo label) the same way, to stay inside
-# Sloth's own on(sloth_id,sloth_service,sloth_slo) match set rather than
-# bolting on an extra label its internal ratio rules don't know to match
-# on. `_`, not `/` - a first version of this used `/` (safe against
-# Kubernetes' own naming rules) but Sloth v0.16.0 rejects `/` in its own
-# SLO name validation ("name must start and end with an alphanumeric and
-# can only contain alphanumeric, '.', '_', and '-'"), confirmed live: every
-# SLO using it got stuck at Ready: False, promOpRulesGenerated: false.
-# This dashboard's queries have to use the identical suffixed value or
-# they'd match nothing. $uid is namespace-suffixed too (plain `-`, no
-# charset concerns there - Grafana UIDs aren't Sloth's to validate) -
-# Grafana dashboard UIDs are global (the kube-prometheus-stack sidecar's
-# searchNamespace is ALL, not per-namespace), so two same-named SLOs in
-# different namespaces would otherwise collide there as well.
-#
-# Datasource `uid: "prometheus"` confirmed live against a real Grafana
-# instance (kube-prometheus-stack's bundled default datasource).
+# Queries select on Sloth's sloth_slo and sloth_service labels (not sloth_id, which comes from the
+# PrometheusServiceLevel's object name). sloth_slo is <xrName>_<namespace>, the same suffix
+# prometheusservicelevel.yaml gives the Sloth SLO name, or the queries match nothing.
+# slo:sli_error:ratio_rate5m is the 5m error ratio; slo:objective:ratio and
+# slo:period_error_budget_remaining:ratio are Sloth's metadata rules. The dashboard uid is namespace-suffixed
+# too, because Grafana uids are global across namespaces. The datasource uid "prometheus" is
+# kube-prometheus-stack's default.
 <<- $spec := .observed.composite.resource.spec >>
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>

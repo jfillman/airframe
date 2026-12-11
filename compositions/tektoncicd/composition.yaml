@@ -1,21 +1,13 @@
 # GENERATED FILE - do not hand-edit the pipeline's `input.inline.template` blocks
 # below. Edit templates/render-tektoncicd-resources/*.yaml or
-# templates/tektoncicd-status/*.yaml instead, then run ./build-composition.sh to
-# regenerate this file.
+# templates/tektoncicd-status/*.yaml instead, then run tools/build-compositions to
+# regenerate them.
 #
-# Two function-go-templating steps, not one (compositions/nodejsapplication's own
-# pattern, extracted here): render-tektoncicd-resources composes the real
-# provider-github managed resources, tektoncicd-status patches the XR's own status
-# afterward with custom DevClusterReady/CicdOnboarded conditions (see that
-# template's own header for the mechanism and why). Both share the ONE
-# already-installed function-go-templating Function via source: Inline - registering
-# a second Function package pointing at the same reference corrupted Crossplane's
-# shared dependency-lock graph cluster-wide, a real bug hit live building the SLO
-# Composition (see compositions/slo/build-composition.sh's own header) - never
-# repeat that here.
-#
-# Delimiters: << >> instead of Go's default {{ }}, matching every other Composition
-# in this catalog.
+# Three steps: render-tektoncicd-resources composes the identity file, detect-ready
+# computes Ready, and tektoncicd-status adds the DevClusterReady and CicdOnboarded
+# conditions. Both templating steps use the one installed function-go-templating
+# (registering a second Function package for the same image breaks Crossplane's
+# package lock). Delimiters are << >>, as in every Composition in this catalog.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -35,31 +27,13 @@ spec:
         source: Inline
         inline:
           template: |
-            # Real Crossplane extra-resources lookup against the cluster registry
-            # (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-            # moved verbatim (mechanism unchanged) from nodejsapplication's own
-            # 00-devcluster-gate.yaml, which springbootapplication's own copy already ported
-            # byte-for-byte before this extraction. See that file's own git history for the
-            # full "why" - $tenantsRepo comes from registry data, not a hardcoded literal,
-            # because a dev cluster's tenants repo may be a legacy name that breaks the
-            # gitops-cluster-<cluster>-tenants convention every upper cluster uses.
+            # Looks up the dev cluster's cluster-registry record (a ConfigMap named spec.devCluster in crossplane-system,
+            # rendered by charts/cluster-registry). The record must have type dev and cicdReady "true" ($clusterOk), and it
+            # supplies the tenants repo and the fleet's GitHub owner, so neither is a literal here.
             #
-            # $xrName here is $spec.appName (the OWNING app's name, passed in by the parent
-            # XR), not this XR's own metadata.name - TektonCICD is a distinct composed
-            # resource with its own name, but tenants/<app>/identity.yaml is keyed on the
-            # app's name, not this resource's.
-            #
-            # $clusterOk/$xrName/$devCluster/$tenantsRepo are declared once here, not
-            # redeclared per file below - Go template variables declared at this
-            # (unindented) scope persist for the rest of THIS pipeline step's execution
-            # across the --- separators. tektoncicd-status/status.yaml is a SEPARATE
-            # pipeline step (its own template execution scope) and redeclares this same
-            # lookup itself.
-            #
-            # Deliberately ONE YAML document in this file, not two - computing everything
-            # up front via template actions with no literal output, before the
-            # ExtraResources document itself, avoids an untested "does function-go-templating
-            # tolerate a blank rendered document" question entirely.
+            # $xrName is spec.appName (the owning app), not this XR's own name: identity.yaml is keyed on the app.
+            # Variables set here are visible to the rest of this step's files. tektoncicd-status is a separate step and
+            # repeats the lookup.
             <<- $xrName := .observed.composite.resource.spec.appName >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $devCluster := $spec.devCluster >>
@@ -70,10 +44,9 @@ spec:
             <<- $clusterType := "" >>
             <<- $cicdReady := "" >>
             <<- $tenantsRepo := "" >>
-            <<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
-                   record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
-                   without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
-                   owner-dependent objects fall back to what they already observe or wait. */ ->>
+            <<- /* scmOwner: the GitHub user or organization the fleet's repos live under (clusters.yaml's scm.owner). A
+                   record without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it
+                   empty and nothing is rendered until it arrives. */ ->>
             <<- $scmOwner := "" >>
             <<- if gt (len $items) 0 >>
               <<- $cm := (index $items 0).resource >>
@@ -97,50 +70,15 @@ spec:
                 namespace: crossplane-system
                 matchName: <<$devCluster>>
             ---
-            # Commits tenants/<app-name>/identity.yaml into this app's devCluster's own tenants
-            # repo. Moved verbatim (mechanism unchanged) from nodejsapplication's own
-            # cicd-identity-yaml.yaml - see that file's own git history for the full design
-            # history (why identity.yaml absorbed app.yaml, why no .git suffix, why
-            # $tenantsRepo is registry data not a hardcoded literal). Read by TWO
-            # independent ApplicationSets: platform-cicd's own tenant-onboarding
-            # ApplicationSet (stands up this app's real CICD pipeline) and idp's own
-            # tenant-appprojects ApplicationSet (builds this app's AppProject).
+            # Commits tenants/<app>/identity.yaml to the dev cluster's tenants repo. Glidepath's tenant-onboarding
+            # ApplicationSet reads it to create <app>-cicd: the CI namespace, the Pipelines-as-Code Repository and RBAC.
+            # Glidepath requires every scalar field to be present, so gitopsRepoUrl renders "" when the app has none.
+            # Only rendered once the gate passed. catalogNamespace is fixed: nothing needs it to vary.
             #
-            # gitopsRepoUrl/appRepoUrl now come from spec (computed by the parent XR the
-            # same way its own gitops-repo.yaml/src-repo.yaml templates do), not
-            # recomputed here - this XRD stays agnostic to repo-naming convention.
-            # githubOwner is $scmOwner, the dev cluster's registry record's scmOwner (the fleet's
-            # scm.owner, read in 00-devcluster-gate.yaml; this file only renders once that record
-            # passed the gate) - a fleet-wide setting, not a per-app field, same reasoning
-            # xrds/tektoncicd.yaml's own header gives for not exposing it as a spec field.
-            #
-            # $spec.type/$spec.registerPipelinesAsCode (2026-09-18, InfraService's own build -
-            # service-catalog-design.md Item 7) - real XR spec fields now, both schema-defaulted
-            # to today's exact hardcoded behavior ("app"/true) so every existing caller
-            # (NodeJSApplication/SpringBootApplication/GoApplication/PythonApplication) is
-            # byte-for-byte unaffected. catalogNamespace: platform-catalog stays a fixed
-            # literal - unlike type, nothing yet needs it to vary (platform-cicd/docs/
-            # onboarding.md step 3).
-            #
-            # managementPolicies excluding "Delete" (matches applicationenvironment's own
-            # cluster-identity-yaml.yaml precedent) - this resource takes over an
-            # already-existing external file on the devCluster migration's second landing;
-            # nothing here should ever delete tenants/<app>/identity.yaml on GitHub.
-            #
-            # crossplane.io/external-name added, format "<repo>:<file>:" - same cluster-rebuild fix
-            # as applicationenvironment's own cluster-identity-yaml.yaml (identical resource shape,
-            # same reasoning: avoids an unnecessary re-Create/re-commit of this self-healing,
-            # platform-owned file every rebuild).
-            #
-            # That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-            # "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML (a plain scalar
-            # can't end a line on ":", the decoder reads it as opening a nested mapping). Real live
-            # bug, same class as springbootapplication/nodejsapplication/goapplication/
-            # pythonapplication/applicationenvironment's own copies of this pattern (see
-            # springbootapplication's src-repo.yaml for the full writeup) - missed in that pass
-            # because this composition's render step is named render-tektoncicd-resources, not
-            # render-github-resources, so the grep sweep that found the others didn't match this
-            # directory. Every TektonCICD XR on kiac-dev was Synced: False from this.
+            # The file is the composition's alone: no Delete (removing the XR leaves the file on GitHub) and Update
+            # rewrites any hand edit, which is why extraGitopsRepos is an XR field. The external-name is the
+            # provider's import id "<repo>:<file>:", taken from the observed object once it exists so the template and
+            # the provider never fight over it; it must stay quoted, because a plain scalar can't end in ":".
             <<- if $clusterOk >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile
@@ -194,31 +132,10 @@ spec:
         source: Inline
         inline:
           template: |
-            # Surfaces CI/CD-onboarding status as custom conditions, not an override of the
-            # standard Ready condition - moved verbatim (mechanism unchanged) from
-            # nodejsapplication's own cicd-onboarding-status/status.yaml. Ready itself
-            # stays real (whatever detect-ready, the pipeline step before this one,
-            # computes from the actual provider-github managed resources):
-            # function-go-templating's own docs explicitly reserve Ready/Healthy/Synced
-            # and error if a Composition tries to set them directly via its
-            # ClaimConditions mechanism.
-            #
-            # Invariant this step preserves (confirmed live before this extraction): when
-            # $clusterOk is false, render-tektoncicd-resources renders nothing at all, so
-            # detect-ready reports a vacuous Ready: True on THIS XR (nothing to wait on) -
-            # DevClusterReady/CicdOnboarded below carry the real signal instead. Do not
-            # add logic here that forces Ready: False on gate failure - that would couple
-            # this XR's own Ready to devCluster readiness, which nothing upstream expects.
-            #
-            # target: CompositeAndClaim writes to this XR's own status.conditions even
-            # though it's claimless (no claimNames on this XRD) - confirmed live, this is
-            # exactly the mechanism nodejsapplication's identical copy of this step
-            # already depends on today.
-            #
-            # DevClusterReady: redeclares the SAME ExtraResources requirement
-            # render-tektoncicd-resources/00-devcluster-gate.yaml already declares in its
-            # own, separate pipeline step - this step gets none of that step's variables
-            # for free.
+            # Reports DevClusterReady (from the registry lookup, repeated here because this is its own step) and
+            # CicdOnboarded (the identity file's RepositoryFile is Ready) as custom conditions. Ready itself is left to
+            # function-auto-ready, which runs before this step: when the gate fails nothing is composed, so this XR is
+            # vacuously Ready and these two conditions carry the real state. Parents copy both onto their own status.
             <<- $xrName := .observed.composite.resource.spec.appName >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $devCluster := $spec.devCluster >>

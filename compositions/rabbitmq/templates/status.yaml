@@ -1,9 +1,8 @@
-# AF-6a: a custom ComponentReady condition with a closed reason code + hint, one arm per mode - same
-# mechanism and not-named-"Ready" reasoning as compositions/redis/templates/status.yaml (see that
-# file's own header). broker mode checks the composed RabbitmqCluster's own ClusterAvailable
-# condition (it has no single "Ready" type); attach mode checks both the User and Permission's Ready
-# conditions. Reason codes (closed set): RabbitMQBrokerReady, RabbitMQBrokerProvisioning,
-# RabbitMQAttachReady, RabbitMQAttachProvisioning.
+# ComponentReady, one arm per mode, the same pattern as compositions/redis/templates/status.yaml.
+# broker reads the RabbitmqCluster's ClusterAvailable condition (it has no Ready type); attach reads
+# the User's Ready condition. The Permission is not checked: it renders only once the User has a
+# username. Reasons, documented in xrds/rabbitmq.meta.yaml: RabbitMQBrokerReady,
+# RabbitMQBrokerProvisioning, RabbitMQAttachReady, RabbitMQAttachProvisioning.
 <<- $spec := .observed.composite.resource.spec >>
 <<- $reason := "" >>
 <<- $status := "False" >>

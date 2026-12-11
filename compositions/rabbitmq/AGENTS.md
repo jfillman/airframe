@@ -51,7 +51,7 @@ Read-only. Steps, after the implicit `xr-synced` check:
 - `python3 tools/test_compositions.py --update rabbitmq` regenerates `example/expected/`; review that diff like code, it is the behaviour change.
 - `python3 tools/test_sidecars.py` fails if a template change breaks a name this sidecar promises.
 - Shared with other compositions (symlinks into `compositions/_shared/`): `00-readiness-context.yaml`.
-- Never end a Go-template comment with a right-trim marker right before apiVersion: v0.3.128 shipped a RabbitmqCluster with no apiVersion that way.
+- Never end a Go-template comment with a right-trim marker right before apiVersion: the trim glues apiVersion onto the comment line and the RabbitmqCluster renders without one.
 - Attach mode composes a Usage that blocks deleting the broker while attachers exist. The topology operator's webhook fails closed: an outage shows as Synced=False with RabbitMQTopologyWebhookUnavailable.
 
 Contract: `tools/airframe-capabilities verify rabbitmq`; schema: `xrds/rabbitmq.yaml`.

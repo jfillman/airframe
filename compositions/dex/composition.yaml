@@ -1,17 +1,11 @@
-# Not a generated file, unlike this catalog's function-go-templating-based Compositions
-# (rabbitmq/, mongodb/, redis/, postgresql/) - this one has a single pipeline step running a
-# custom Python function (function-dex) that handles BOTH modes end to end: `server` renders
-# the shared Dex Deployment/Service/ConfigMap/PVC/NetworkPolicy directly (pure templating, done
-# in Python rather than go-templating - kept in one implementation rather than splitting mode:
-# server's rendering and mode: attach's live gRPC call across two different systems), `attach`
-# registers a client on Dex's real gRPC Admin API. See function-dex/README.md and
-# function-dex/function/fn.py's own header for why this needs a custom function at all (Dex has
-# no CRD a Composition could render for "register a client" - see xrds/dex.yaml's own header).
+# Hand-written, unlike the go-templating compositions that tools/build-compositions generates. One
+# custom Python function, functions/function-dex, handles both modes: `server` renders the shared Dex
+# Deployment, Service, ConfigMap, PVC and NetworkPolicy; `attach` registers a client through Dex's gRPC
+# Admin API, which no template can do (see xrds/dex.yaml's header).
 #
-# function-auto-ready IS included (unlike rolloutwatch/composition.yaml): both server mode's
-# Deployment and attach mode's Secret are meant to be observed as part of this XR's own
-# Ready condition (fn.py sets the Secret's `ready` field explicitly, since a plain Secret has
-# no status.conditions for auto-ready to find on its own - see fn.py's own comment there).
+# function-auto-ready runs after it. The function marks every resource that has no status of its own
+# ready (the server's ConfigMap, PVC, Service and NetworkPolicy; attach mode's Secret), so auto-ready is
+# left to judge the Deployment and the composed Usage and Object.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:

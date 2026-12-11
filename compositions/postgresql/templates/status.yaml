@@ -1,7 +1,6 @@
-# AF-6a: a custom ComponentReady condition with a closed reason code + hint, computed from the
-# composed CNPG Cluster's own status.conditions[type=Ready] - same mechanism and same
-# not-named-"Ready" reasoning as compositions/redis/templates/status.yaml (see that file's own
-# header). Reason codes (closed set): PostgreSQLReady, PostgreSQLDegraded, PostgreSQLProvisioning.
+# ComponentReady from the CNPG Cluster's own Ready condition, the same pattern as
+# compositions/redis/templates/status.yaml. Reasons, documented in xrds/postgresql.meta.yaml:
+# PostgreSQLReady, PostgreSQLDegraded, PostgreSQLProvisioning.
 <<- $cluster := index (.observed.resources | default dict) "cluster" | default dict >>
 <<- $clusterResource := index $cluster "resource" | default dict >>
 <<- $conditions := index (index $clusterResource "status" | default dict) "conditions" | default list >>

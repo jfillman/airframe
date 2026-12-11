@@ -68,9 +68,9 @@ spec:
                   sloth.slok.dev_v1_PrometheusServiceLevel: >-
                     has(object.status) && has(object.status.promOpRulesGenerated) && object.status.promOpRulesGenerated == true
             ---
-            # Attach mode: a Crossplane Usage that blocks deleting the broker RabbitMQ XR while this attacher exists
-            # (review C13). Without it, deleting a broker stranded every attacher: its User, Permission and connection
-            # ConfigMap point at a RabbitmqCluster that is gone, and nothing says so until an app fails to connect.
+            # Attach mode: a Crossplane Usage that blocks deleting the broker RabbitMQ XR while this attacher exists.
+            # Without it, deleting a broker strands every attacher: its User, Permission and connection ConfigMap
+            # point at a RabbitmqCluster that is gone, and nothing says so until an app fails to connect.
             # Same pattern as ApplicationEnvironment's app-usage.yaml; the Usage lives in this XR's namespace and points
             # across namespaces at the broker (of.resourceRef.namespace, supported by protection.crossplane.io/v1beta1).
             <<- $xr := .observed.composite.resource >>
@@ -91,8 +91,8 @@ spec:
               # `by` is the composed User (attach.yaml), the object that needs the broker while it is deleted, and NEVER this
               # XR itself. Crossplane's Usage controller makes a composed Usage wait for its `by` to be gone before releasing,
               # and this Usage carries the XR's controller ownerRef with blockOwnerDeletion. With `by` = the XR, a foreground
-              # delete (Argo CD's default prune) deadlocks: the XR waits for the Usage, the Usage waits for the XR (boarding-api
-              # dev board-mq, 2026-10-19, stuck with only its Usage left). The User gets a plain, non-blocking ownerRef from the
+              # delete (Argo CD's default prune) deadlocks: the XR waits for the Usage, the Usage waits for the XR, and the XR
+              # sticks in Deleting with only its Usage left. The User gets a plain, non-blocking ownerRef from the
               # Usage controller, so it is deleted first, the operator removes the user from the broker the Usage still
               # protects, and then the Usage lets go.
               by:
@@ -115,8 +115,8 @@ spec:
             #
             # Regexes are built from names, with `.` escaped: configure and write cover the app's own
             # queue prefix plus the exchanges it publishes to; read covers the prefix plus the exchanges
-            # it consumes from. Tested live: with write on the queue prefix and read on the exchange an
-            # app can declare, bind and consume its queue; it can neither publish to an exchange it only
+            # it consumes from. With write on the queue prefix and read on the exchange an app can
+            # declare, bind and consume its queue; it can neither publish to an exchange it only
             # consumes from nor read another app's queue.
             <<- $xr := .observed.composite.resource >>
             <<- $spec := $xr.spec >>
@@ -168,7 +168,7 @@ spec:
             ---
             <<- /* The Topology Operator makes a Permission's `userReference` target its controlling
                    owner, which fails when Crossplane already controls the Permission ("already owned by
-                   another controller", seen live). So refer to the user by name instead: the operator
+                   another controller"). So refer to the user by name instead: the operator
                    generates the username, so the Permission renders once the User's status has it. */ ->>
             <<- $username := "" >>
             <<- with (index (.observed.resources | default dict) "user") >>
@@ -219,25 +219,24 @@ spec:
             # mode: broker - see xrds/rabbitmq.yaml's header. Renders the shared RabbitmqCluster, one
             # Vhost per entry in spec.vhosts, and a NetworkPolicy. Nothing renders in attach mode.
             #
-            # The RabbitMQ image is pinned to 4.2.x, NOT 4.1: Cluster Operator 2.23.0's startup probe
-            # calls /api/health/checks/reached-target-cluster-size, which 4.1.8 answers with 404, so the
-            # pod never becomes ready (seen live). Pinned to a patch version so an operator upgrade
-            # never changes the broker version under existing data. Multi-arch (amd64 + arm64).
+            # The RabbitMQ image is pinned to 4.2.x, not 4.1: Cluster Operator 2.23.0's startup probe
+            # calls /api/health/checks/reached-target-cluster-size, which 4.1 answers with 404, so the
+            # pod never becomes ready. Pinned to a patch version so an operator upgrade never changes
+            # the broker version under existing data. Multi-arch (amd64 + arm64).
             #
             # `rabbitmq.com/topology-allowed-namespaces` is what lets a User/Permission in ANOTHER
             # namespace reference this cluster; without it the Topology Operator refuses them with
-            # "resource is not allowed to reference defined cluster reference" (seen live).
+            # "resource is not allowed to reference defined cluster reference".
             #
             # The operator copies the CR's labels onto the StatefulSet, Services and Secrets, and the
             # override below adds them to the pod template, so `kubectl get all,secret -l
             # hangar.io/app=<app>` finds the broker.
             #
             # Never override app.kubernetes.io/part-of. The operator stamps part-of=rabbitmq on everything it
-            # creates, and its informer cache only sees objects carrying that label. v0.3.159 set part-of to the
-            # owning app on the StatefulSet and client Service: the operator lost sight of both, looped on
-            # `services "<name>" already exists`, never set status.defaultUser, and every attached User stayed
-            # FailedCreateOrUpdate (seen live on hangar-dev 2026-10-21). Group a broker by hangar.io/app, which
-            # the CR labels and the pod-template override below already carry.
+            # creates, and its informer cache only sees objects carrying that label. With part-of changed it loses
+            # sight of its own StatefulSet and Service, loops on `services "<name>" already exists`, never sets
+            # status.defaultUser, and every attached User stays FailedCreateOrUpdate. Group a broker by
+            # hangar.io/app, which the CR labels and the pod-template override below already carry.
             <<- $xr := .observed.composite.resource >>
             <<- $spec := $xr.spec >>
             <<- if eq $spec.mode "broker" >>
@@ -269,8 +268,8 @@ spec:
             <<- /* Readiness (AllReplicasReady, no Ready condition on a RabbitmqCluster) is a CEL rule in
                    compositions/_shared/readiness-context.yaml, read by the detect-ready step.
                    No right-trim marker on this comment: a trim here eats the newline before apiVersion
-                   and glues it onto the previous line (v0.3.128 shipped exactly that; the RabbitmqCluster
-                   lost its apiVersion and the broker XR could not be composed). Go also wants the comment
+                   and glues it onto the previous line, and the RabbitmqCluster renders with no apiVersion
+                   (the render harness now rejects that). Go also wants the comment
                    close to touch the delimiter when no trim marker follows, and the comment body must not
                    contain the close sequence itself. */>>
             apiVersion: rabbitmq.com/v1beta1
@@ -372,12 +371,11 @@ spec:
             ---
             <<- end >>
             ---
-            # AF-6a: a custom ComponentReady condition with a closed reason code + hint, one arm per mode - same
-            # mechanism and not-named-"Ready" reasoning as compositions/redis/templates/status.yaml (see that
-            # file's own header). broker mode checks the composed RabbitmqCluster's own ClusterAvailable
-            # condition (it has no single "Ready" type); attach mode checks both the User and Permission's Ready
-            # conditions. Reason codes (closed set): RabbitMQBrokerReady, RabbitMQBrokerProvisioning,
-            # RabbitMQAttachReady, RabbitMQAttachProvisioning.
+            # ComponentReady, one arm per mode, the same pattern as compositions/redis/templates/status.yaml.
+            # broker reads the RabbitmqCluster's ClusterAvailable condition (it has no Ready type); attach reads
+            # the User's Ready condition. The Permission is not checked: it renders only once the User has a
+            # username. Reasons, documented in xrds/rabbitmq.meta.yaml: RabbitMQBrokerReady,
+            # RabbitMQBrokerProvisioning, RabbitMQAttachReady, RabbitMQAttachProvisioning.
             <<- $spec := .observed.composite.resource.spec >>
             <<- $reason := "" >>
             <<- $status := "False" >>

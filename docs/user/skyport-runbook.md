@@ -117,8 +117,8 @@ done
 - **gitsign** on the machine you commit from: `git config gpg.x509.program gitsign`,
   `git config gpg.format x509`, `git config commit.gpgsign true`, and your signing address in the cluster's
   release-signing policy (`releaseSigning.defaults.allowedCommitSigners` in the cluster repo's
-  `50-glidepath/glidepath-catalog` values, or `releaseSigning.signers` in its `cluster.yaml` for Apron) - an admin
-  setting since 2026-10-20, no longer each app's `cicd.yaml`
+  `50-glidepath/glidepath-catalog` values, or `releaseSigning.signers` in its `cluster.yaml` for Apron), an admin
+  setting, not part of each app's `cicd.yaml`
   ([commit-signing.md](https://github.com/jfillman/glidepath/blob/main/docs/admin/commit-signing.md#who-sets-the-policy)).
 
 ### The gotchas every part shares
@@ -143,7 +143,7 @@ done
 | [2 flight-api](quickstart-flight-api.md) | CloudNativePG, `PostgreSQL` XRD | the same | part 1 (boarding-api calls it) |
 | [3 skyport-broker](quickstart-broker.md) | RabbitMQ cluster + messaging-topology operators, cert-manager, `RabbitMQ` XRD | the same | parts 1 and 2 (the publisher and the first consumer) |
 | [4 baggage-api](quickstart-baggage-api.md) | MongoDB Controllers for Kubernetes, `MongoDB` XRD | the same, and a node kernel check | part 3's broker, with `app-baggage-api-<env>` in `allowedNamespaces` |
-| [5 skyport-auth](quickstart-skyport-auth.md) | `function-dex` (public GHCR package), `Dex` XRD | the same, **from the Apron prod profile** (Dex's XRD, composition and function on prod) | parts 1, 2 and 4 on the `dex-tokens` app branches (enforcement code) |
+| [5 skyport-auth](quickstart-skyport-auth.md) | `function-dex` (public GHCR package), `Dex` XRD | the same, **from the Apron prod profile** (Dex's XRD, composition and function on prod) | parts 1, 2 and 4 (their code already carries the enforcement, off until the Dex outputs are wired) |
 | [7 checkin-api](quickstart-checkin-api.md) | platform only | platform only | Tower; part 6 is the same path in the terminal |
 
 All of these operators and XRDs are in the two cluster repos (`10-crds-operators/` and
@@ -173,8 +173,8 @@ done
    `app-baggage-api-<env>` in `allowedNamespaces` now.
 6. **Part 4, baggage-api** + MongoDB, consuming the broker; staging needs the broker's staging env first.
 7. **Part 5, skyport-auth** on both clusters (Dex on prod is from the Apron prod profile): the server,
-   a client per app, then the apps' `dex-tokens` code, boarding-api first so the gate board keeps
-   working. From here on `flight-api` and `baggage-api` refuse API calls without a token. Only
+   a client per app, then each app's Dex outputs in its env files, boarding-api first so the gate
+   board keeps working. From here on `flight-api` and `baggage-api` refuse API calls without a token. Only
    boarding-api calls them; gate-api and checkin-api call no other service.
 8. **Part 7, checkin-api**, through Tower.
 

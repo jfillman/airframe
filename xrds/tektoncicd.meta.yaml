@@ -1,4 +1,4 @@
-# Sidecar contract for TektonCICD (review A3; format in tools/sidecars.py). Checked against
+# Sidecar contract for TektonCICD (format in tools/sidecars.py). Checked against
 # compositions/tektoncicd/ renders by tools/test_sidecars.py. Composed by every app stack as <app>-tektoncicd;
 # its two conditions are what the parent copies.
 kind: TektonCICD

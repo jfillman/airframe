@@ -1,7 +1,5 @@
-# TektonCICD is normally composed directly by NodeJSApplication/SpringBootApplication's
-# own Compositions, not standalone-created - this fixture mirrors the shape those
-# parents' new tekton-cicd-child.yaml template renders, for offline testing this
-# Composition in isolation.
+# TektonCICD is normally composed by an app stack, never created on its own. This fixture has the shape
+# the shared tekton-cicd-child.yaml renders, to test this Composition in isolation.
 apiVersion: catalog.hangar.io/v1alpha1
 kind: TektonCICD
 metadata:

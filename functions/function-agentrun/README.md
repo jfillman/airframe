@@ -66,11 +66,11 @@ makes it this cluster's answer.
 ## Where is the gateway, and what does it call itself?
 
 The Composition's `gateway_service` input (default `autopilot-gateway`, the Service in `clearance_namespace`) names the
-gateway's Service. A run gets `AUTOPILOT_URL` and a projected token `autopilot-token` (audience `autopilot`). Until R-10e
-it also got `CLEARANCE_URL` (same value) and `clearance-token` (audience `clearance`), for runtime images older than
-R-10b; a run on such an image no longer reaches the gateway, so re-pin it. `clearance_selector` (default
-`app.kubernetes.io/name: autopilot-gateway`) is the pod label the NetworkPolicy allows.
-The model proxy's names (`model-proxy` Service, audience and token) are unchanged.
+gateway's Service. A run gets `AUTOPILOT_URL` and a projected token `autopilot-token` (audience `autopilot`); a runtime
+image that still expects `CLEARANCE_URL` cannot reach the gateway, so re-pin it. `clearance_selector` (default
+`app.kubernetes.io/name: autopilot-gateway`) is the pod label the NetworkPolicy allows. The model proxy keeps its own
+Service name (`model-proxy`), audience and token; the shared Composition points `model_proxy_selector` at the gateway's
+pod, which serves the proxy on port 8081.
 
 ## Which runtime classes does this cluster have?
 
@@ -90,14 +90,11 @@ together with a ValidatingAdmissionPolicy that confines the provider's requests 
 namespaces carrying `hangar.io/agent-run=true`, forbids pod-security label changes and the PR-sweep label, and admits
 only `serviceAccountName: run` Sandboxes (tested against a real kube-apiserver in apron `tests/policy/`).
 
-The policy keys on the provider's identity only, because a provider request carries nothing that says which Object
-asked for it. What remains is: anyone who can create a provider-kubernetes Object can get a run-shaped namespace and
-Sandbox made. Today that is Crossplane itself (only the SecretStore and AgentRun compositions render Objects, with
-fixed kinds) and Crossplane admins (`crossplane-admin`/`crossplane-edit`, which the provider's aggregated roles join).
-A run-shaped namespace gives a pod the identity `system:serviceaccount:agent-r-<id>:run`, which Clearance will treat
-as a run principal once AP-A4 maps it. The Object-specific lever, not shipped here, is a second policy on
-`objects.kubernetes.m.crossplane.io` admitting an Object whose manifest is one of these kinds only from
-`system:serviceaccount:crossplane-system:crossplane` and only with an `AgentRun` owner reference.
+That policy keys on the provider's identity only, because a provider request carries nothing that says which Object
+asked for it. A second policy in the same folder, `autopilot-agentrun-object-origin`, closes the other side: an
+`objects.kubernetes.m.crossplane.io` Object whose manifest is one of these kinds is admitted only from
+`system:serviceaccount:crossplane-system:crossplane` and only with an `AgentRun` owner reference, so neither an admin
+nor another composition can have a run-shaped namespace made ([copy-test step 2b](../../docs/admin/agentrun-copy-test.md#2b-only-crossplane-for-an-agentrun-may-make-a-run-kind-object)).
 
 ## Tests
 

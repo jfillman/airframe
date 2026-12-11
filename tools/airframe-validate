@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""airframe validate (AF-4a/b + AF-2/AF-3).
+"""airframe-validate.
 
 Checks an environment values file against the ONE compiled schema - values.schema.json (strict:
 additionalProperties:false baked in on every object except its documented passthroughs) plus a
-discriminated union spliced into components[].items, one arm per component type with a real XRD
-(redis, postgresql, rabbitmq today, generated fresh from xrds/*.yaml every run - see
-tools/airframe_schema.py) - then a set of dead-end convention/policy rules (tools/deadend_rules.py,
-AF-4b), then renders it with `helm template`.
+discriminated union spliced into components[].items, one arm per XRD kind, generated fresh from
+xrds/*.yaml every run (see tools/airframe_schema.py) - then a set of dead-end convention/policy rules
+(tools/deadend_rules.py; AF-COMP-001 rejects a type that is not a componentKinds key), then renders it
+with `helm template`.
 
     tools/airframe-validate FILE [FILE...] [--app NAME] [--cluster NAME] [--no-render] [--format text|json]
     tools/airframe-validate --xr FILE [FILE...] [--format text|json]
 
---xr (AF-XR, review finding A2): the files are XR requests (tenants/<app>/xr-requests/*.yaml, one or more
+--xr: the files are XR requests (tenants/<app>/xr-requests/*.yaml, one or more
 documents each) and are checked against the XRD schemas in xrds/ with additionalProperties:false
 synthesized on every object, so a misspelled field is an error here instead of being silently dropped
 by the API server. Rules: AF-XR-001 apiVersion is not catalog.hangar.io/v1alpha1 (the retired
@@ -25,13 +25,13 @@ message | hint`. `--format json` emits one JSON object per file with a `problems
 (same fields, plus `severity`) - for a CI step or another tool to consume, not just eyeball.
 
 Rules: AF-SCHEMA-001 unknown key, AF-SCHEMA-002 wrong type/value, AF-RENDER-001 helm failed,
-AF-COMP-002 (AF-3): an env[].fromComponent reference names a components[] entry or output that
-doesn't exist. AF-4b dead-end rules (tools/deadend_rules.py): AF-CLUSTER-001 (the removed
+AF-COMP-002 an env[].fromComponent reference names a components[] entry or output that
+doesn't exist. Dead-end rules (tools/deadend_rules.py): AF-CLUSTER-001 (the removed
 devClusterName key is set), AF-ENV-001 (envName named like a pipeline stage), AF-COMP-001
 (unknown component type), AF-SECRET-001 (a secret-shaped literal in env/configMaps), AF-COMP-003
 (warning: a hand-written valueFrom matches a real component's own output - use fromComponent), AF-SVC-001
 (warning: an env value hand-writes an in-cluster Service URL - use fromService, or fromComponent for a component's).
-AF-OWNER-001 (error, AF-5b): a release-owned key (`release`, `releaseTracking`, the deprecated
+AF-OWNER-001 (error): a release-owned key (`release`, `releaseTracking`, the deprecated
 `rollout.image`) in a human file, or anything else in a release file. A release file is named
 `*.release.yaml` or `release.yaml`.
 Needs: python3, pyyaml, jsonschema, helm (unless --no-render).
@@ -110,10 +110,8 @@ def is_release_file(path):
 def ownership_problems(path, data):
     """AF-OWNER-001. Returns (loc, rule, message, hint) tuples; reported as errors.
 
-    Promoted from warning to error 2026-09-28 (AF-5b): the release-file split it anticipated has
-    landed for real (D9/AF-5, hangar/docs/autopilot/release-file-split.md) - the whole live fleet's
-    human files are clean of release/releaseTracking/rollout.image, so this can now actually block a
-    violation instead of just flagging one."""
+    release, releaseTracking and rollout.image belong to the release file Glidepath writes; any of
+    them in a human-owned file is an error, and a release file may hold nothing else."""
     out = []
     if not isinstance(data, dict):
         return out

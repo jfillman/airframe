@@ -44,6 +44,6 @@ Read-only. Steps, after the implicit `xr-synced` check:
 - `python3 tools/test_compositions.py --update mongodb` regenerates `example/expected/`; review that diff like code, it is the behaviour change.
 - `python3 tools/test_sidecars.py` fails if a template change breaks a name this sidecar promises.
 - Shared with other compositions (symlinks into `compositions/_shared/`): `00-readiness-context.yaml`.
-- The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. kind-prod pins spec.mongoVersion to 7.0 for a kernel bug.
+- The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. A cluster on Linux kernel 6.19 to 7.0.13 pins spec.mongoVersion to 7.0 (MongoDB 8.0 crashes there).
 
 Contract: `tools/airframe-capabilities verify mongodb`; schema: `xrds/mongodb.yaml`.

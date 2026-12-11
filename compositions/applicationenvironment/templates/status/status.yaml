@@ -1,46 +1,24 @@
-# Two custom conditions, both always present, each true or false for a stated reason
-# (2026-10-08, review findings C5 and C6):
+# The step that reports ApplicationEnvironment's two custom conditions, each always present and
+# True or False for a stated reason:
 #
-#   ClusterReady   whether spec.cluster passed the registry gate (§0 of
-#                  service-catalog-design.md). True once the registry entry is
-#                  type: upper with crossplaneReady: "true"; False (ClusterNotEligible)
-#                  until then. Used to be reported only when False, which left "gate
-#                  passed" indistinguishable from "gate never evaluated".
-#   AppResolved    whether spec.appName names a real app XR (NodeJSApplication,
-#                  SpringBootApplication, PythonApplication, GoApplication or
-#                  InfraService) in this namespace - the lookup 00-app-kind-gate.yaml
-#                  makes to aim the deletion-protecting Usage. False with reason
-#                  AppLookupPending on the very first pass (the requirement has not
-#                  been fetched yet), False with reason AppNotFound when none of the
-#                  five kinds exist by that name (a typo, or an env requested before
-#                  its app), True once one does - or once a Usage was composed on an
-#                  earlier pass, which proves it did resolve (the gate keeps that Usage
-#                  through a transient empty lookup, so this mirrors it).
+#   ClusterReady   whether spec.cluster passed the registry gate: True (ClusterEligible) once its
+#                  registry record is type: upper with crossplaneReady: "true", False
+#                  (ClusterNotEligible) until then.
+#   AppResolved    whether spec.appName names a real app XR in this namespace (the lookup
+#                  00-app-kind-gate.yaml makes to aim the Usage): False/AppLookupPending on the
+#                  first pass, False/AppNotFound when none of the five kinds has that name, True
+#                  once one does, or once a Usage was composed earlier (the gate keeps that Usage
+#                  through a transient empty lookup, so this condition does too).
 #
-# WorkloadDeployed is gone. It was computed from "values.yaml was seeded with
-# rollout: null" (the bootstrap no longer seeds that either) and never from the live Rollout - which runs on ANOTHER cluster, so
-# this Composition cannot observe it - and therefore stayed False forever: every live
-# env reported WorkloadDeployed=False while its app was serving traffic, and the
-# architecture doc claimed the opposite. A condition that can only ever be False
-# misleads every reader, human or agent. Whether a workload is deployed is the target
-# cluster's Rollout and Argo CD Application status, read there (Tower does, the
-# walkthroughs do); it is not this XR's to report.
+# There is deliberately no "deployed" condition: the workload runs on the target cluster, which this
+# Composition cannot observe. Read it there (the Rollout and the Argo CD Application; Tower does).
 #
-# Redeclares the ExtraResources requirements 00-cluster-gate.yaml and
-# 00-app-kind-gate.yaml (the render-github-resources step) already declare, rather than
-# assuming this step can see that step's now-out-of-scope template variables - each
-# pipeline step is a separate function-go-templating invocation with its own template
-# execution. function-go-templating's own docs confirm extraResources ARE cached in the
-# pipeline context and passed to later steps, so this doesn't trigger a second live
-# fetch - but redeclaring keeps this step self-contained and correct even if the
-# pipeline ever gets reordered, matching this catalog's general "repetition over
-# cross-file coupling" convention.
+# Each pipeline step is a separate template execution, so this step declares the same
+# ExtraResources requirements as render-github-resources instead of relying on its variables.
+# Crossplane caches extra resources for the pipeline, so this is not a second fetch.
 #
-# Ready itself stays real (whatever detect-ready, the pipeline step before this one,
-# computes from whichever - if any - composed resources actually exist). Direct
-# extension of NodeJSApplication's own cicd-onboarding-status mechanism -
-# function-go-templating reserves Ready/Healthy/Synced and errors if a Composition
-# tries to set them directly via ClaimConditions - confirmed live during that build.
+# Ready itself comes from the detect-ready step before this one; function-go-templating refuses to
+# set Ready, Healthy or Synced through ClaimConditions.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $appName := $spec.appName >>

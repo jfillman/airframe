@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sidecar drift test (review A3): every xrds/<kind>.meta.yaml must agree with what its composition
+"""Sidecar drift test: every xrds/<kind>.meta.yaml must agree with what its composition
 actually renders.
 
 The sidecars are the contract the chart's fromComponent, the contract bundle and airframe-verify trust

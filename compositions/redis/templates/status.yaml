@@ -1,10 +1,7 @@
-# AF-6a: a custom ComponentReady condition with a closed reason code + hint, computed from the
-# composed Release's own atProvider.state (not just proxying Crossplane's generic Ready/Available) -
-# same ClaimConditions mechanism compositions/infraservice and compositions/tektoncicd already use for
-# DevClusterReady/CicdOnboarded. Deliberately NOT named "Ready": that type is Crossplane's own,
-# core-managed condition (function-auto-ready's job, in the step after this one) - reusing the name
-# here would race it. Reason codes (closed set, each documented so an agent's fix-hint is stable):
-# RedisReady, RedisDeploying, RedisReleaseFailed, RedisProvisioning.
+# ComponentReady, a closed set of reasons computed from the Release's atProvider.state, beside
+# Crossplane's own Ready (which function-auto-ready sets in the next step; reusing the name Ready here
+# would race it). Reasons, documented in xrds/redis.meta.yaml: RedisReady, RedisDeploying,
+# RedisReleaseFailed, RedisProvisioning.
 <<- $release := index (.observed.resources | default dict) "release" | default dict >>
 <<- $releaseResource := index $release "resource" | default dict >>
 <<- $atProvider := index (index $releaseResource "status" | default dict) "atProvider" | default dict >>

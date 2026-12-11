@@ -4,7 +4,7 @@
   <p><i>The structural core: what a compliant service is, defined once.</i></p>
 </div>
 
-Hangar's service catalog: Crossplane XRDs, their Compositions, two custom Composition Functions,
+Hangar's service catalog: Crossplane XRDs, their Compositions, three custom Composition Functions,
 and the `airframe-application` Helm chart every app environment installs. A request is one XR
 manifest committed to git; Airframe turns it into repositories, CI onboarding, a secrets store,
 environments on other clusters, and the running service with its components attached.
@@ -16,7 +16,7 @@ environments on other clusters, and the running service with its components atta
 
 ## The catalog
 
-Twenty kinds in the `catalog.hangar.io` group, all namespaced. Each XRD's `role` is declared in
+Twenty-six kinds in the `catalog.hangar.io` group, all namespaced. Each XRD's `role` is declared in
 its `xrds/<kind>.meta.yaml` sidecar.
 
 | Role | Kinds | What one gives you |
@@ -46,7 +46,7 @@ compositions/<kind>/
 compositions/_shared/         partials the application compositions symlink (see its README)
 charts/airframe-application/  the app chart; values.schema.json is the source of truth
 charts/cluster-registry/      one ConfigMap per cluster, from the fleet's clusters.yaml
-functions/                    function-rollout-watcher and function-dex; diagnosis-holmes-dispatch, the triage Job
+functions/                    function-rollout-watcher, function-dex and function-agentrun; diagnosis-holmes-dispatch, the triage Job
 contract/                     generated: airframe-contract.json, appspec.schema.json
 analysis/                     ClusterAnalysisTemplates for canary analysis
 tools/                        builders, generators, validators and test runners

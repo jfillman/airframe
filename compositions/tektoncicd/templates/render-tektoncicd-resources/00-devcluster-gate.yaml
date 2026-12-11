@@ -1,28 +1,10 @@
-# Real Crossplane extra-resources lookup against the cluster registry
-# (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-# moved verbatim (mechanism unchanged) from nodejsapplication's own
-# 00-devcluster-gate.yaml, which springbootapplication's own copy already ported
-# byte-for-byte before this extraction. See that file's own git history for the
-# full "why" - $tenantsRepo comes from registry data, not a hardcoded literal,
-# because a dev cluster's tenants repo may be a legacy name that breaks the
-# gitops-cluster-<cluster>-tenants convention every upper cluster uses.
+# Looks up the dev cluster's cluster-registry record (a ConfigMap named spec.devCluster in crossplane-system,
+# rendered by charts/cluster-registry). The record must have type dev and cicdReady "true" ($clusterOk), and it
+# supplies the tenants repo and the fleet's GitHub owner, so neither is a literal here.
 #
-# $xrName here is $spec.appName (the OWNING app's name, passed in by the parent
-# XR), not this XR's own metadata.name - TektonCICD is a distinct composed
-# resource with its own name, but tenants/<app>/identity.yaml is keyed on the
-# app's name, not this resource's.
-#
-# $clusterOk/$xrName/$devCluster/$tenantsRepo are declared once here, not
-# redeclared per file below - Go template variables declared at this
-# (unindented) scope persist for the rest of THIS pipeline step's execution
-# across the --- separators. tektoncicd-status/status.yaml is a SEPARATE
-# pipeline step (its own template execution scope) and redeclares this same
-# lookup itself.
-#
-# Deliberately ONE YAML document in this file, not two - computing everything
-# up front via template actions with no literal output, before the
-# ExtraResources document itself, avoids an untested "does function-go-templating
-# tolerate a blank rendered document" question entirely.
+# $xrName is spec.appName (the owning app), not this XR's own name: identity.yaml is keyed on the app.
+# Variables set here are visible to the rest of this step's files. tektoncicd-status is a separate step and
+# repeats the lookup.
 <<- $xrName := .observed.composite.resource.spec.appName >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $devCluster := $spec.devCluster >>
@@ -33,10 +15,9 @@
 <<- $clusterType := "" >>
 <<- $cicdReady := "" >>
 <<- $tenantsRepo := "" >>
-<<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
-       record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
-       without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
-       owner-dependent objects fall back to what they already observe or wait. */ ->>
+<<- /* scmOwner: the GitHub user or organization the fleet's repos live under (clusters.yaml's scm.owner). A
+       record without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it
+       empty and nothing is rendered until it arrives. */ ->>
 <<- $scmOwner := "" >>
 <<- if gt (len $items) 0 >>
   <<- $cm := (index $items 0).resource >>

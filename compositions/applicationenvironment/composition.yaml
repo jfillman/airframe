@@ -3,22 +3,14 @@
 # templates/status/*.yaml instead, then run ./build-composition.sh to
 # regenerate this file.
 #
-# Two function-go-templating steps, not one (compositions/nodejsapplication's own
-# pattern, copied directly): render-github-resources composes the real
-# provider-github managed resources (RepositoryFile - see
-# idp/docs/service-catalog-design.md Item 3), status patches the XR's own status
-# afterward with ClusterReady and AppResolved, each True or False for a stated reason (see
-# that template's own header for the mechanism and why). Both share the ONE
-# already-installed function-go-templating Function via source: Inline - registering
-# a second Function package pointing at the same reference corrupted Crossplane's
-# shared dependency-lock graph cluster-wide, a real bug hit live building the SLO
-# Composition (see compositions/slo/build-composition.sh's own header) - never
-# repeat that here.
+# Two function-go-templating steps: render-github-resources composes the provider-github
+# RepositoryFiles and the app Usage; status reports ClusterReady and AppResolved (see that
+# template's header). Between them, function-auto-ready computes Ready. Both templating steps use the
+# one installed function-go-templating Function with source: Inline; never register a second
+# Function package for the same image, which breaks Crossplane's package dependency lock.
 #
-# Delimiters: << >> instead of Go's default {{ }}, matching every other Composition
-# in this catalog - kept consistent even though this one has no PromQL/Sloth
-# templating syntax of its own to dodge; `<<setResourceNameAnnotation ...>>` calls
-# below are function-go-templating's own helper, unaffected by the delimiter choice.
+# Delimiters are << >> instead of {{ }}, as in every Composition in this catalog. The templating
+# engine parses comments too, so a template comment must never contain those delimiters.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -38,58 +30,21 @@ spec:
         source: Inline
         inline:
           template: |
-            # ExtraResources lookup resolving which real XR kind $appName actually is - one of
-            # NodeJSApplication, SpringBootApplication, PythonApplication, GoApplication or InfraService
-            # (InfraService added 2026-09-25: skyport-broker's kind-prod env sat at "Unready resources:
-            # app-usage" because its Usage pointed at a NodeJSApplication that doesn't exist).
-            # Added once SpringBootApplication went from "future" (xrds/applicationenvironment.yaml's
-            # own appName description already anticipated it, written before either existed) to
-            # real and app-usage.yaml's previously-hardcoded `kind: NodeJSApplication` was found
-            # live to break it. Extended again for PythonApplication/GoApplication - found live
-            # the same way: search-api-kind-prod-prod's Usage resolved to `of: {kind:
-            # NodeJSApplication}` (this gate's own prior default-if-neither-resolves fallback),
-            # which doesn't exist for a PythonApplication-owned app, stuck at Ready: False the
-            # same way order-api's did before this gate existed at all.
+            # Which kind of app spec.appName names: NodeJSApplication, SpringBootApplication,
+            # PythonApplication, GoApplication or InfraService. Crossplane requirements are typed per kind, so
+            # there are five lookups, and the first that finds the name wins.
             #
-            # That hardcoding wasn't just wrong labeling: app-usage.yaml's own header claimed a
-            # Usage whose `of` target doesn't exist is "simply never matched...harmless no-op" -
-            # true only for the deletion-protection webhook's purpose. In practice the Usage
-            # controller never sets a status.conditions[Ready] on an unmatched Usage, and
-            # function-auto-ready gates THIS composite's own Ready condition on every composed
-            # resource reaching Ready - so a SpringBootApplication-owned env stayed
-            # "Unready resources: app-usage" forever. Confirmed live: order-api-kind-prod-prod
-            # stuck at Ready: False until this fix; checkout-api-kind-prod-prod (a real
-            # NodeJSApplication) unaffected throughout, its Usage already Ready: True.
+            # app-usage.yaml aims the deletion-protecting Usage at the kind found here. A Usage aimed at a kind
+            # that does not exist never goes Ready, and function-auto-ready then holds this XR at
+            # "Unready resources: app-usage" forever, so there is no default kind:
+            #   - resolved: $appKind is the kind that exists and the Usage renders;
+            #   - not resolved, but a Usage was composed earlier: the Usage is kept exactly as observed (kind and
+            #     group read back from it), so a transient empty lookup never drops the app's protection;
+            #   - not resolved, nothing observed: no Usage, and status/status.yaml (which repeats this lookup)
+            #     reports AppResolved: False with reason AppNotFound.
             #
-            # Five separate ExtraResources requirements, not one - Crossplane requirements are
-            # typed per GVK, no "try kind A, fall back to kind B, ..." primitive exists.
-            #
-            # No default kind any more (2026-10-08, review finding C6). The old "default to
-            # NodeJSApplication if none resolve" fallback turned a misspelled or not-yet-created
-            # appName into a Usage pointing at a resource that does not exist - the same silent
-            # "Unready resources: app-usage" dead end the hardcoded kind had, now just for the
-            # typo case, with no hint anywhere about the real cause. Now:
-            #   - resolved: $appKind is the kind that exists, $appFound is true, the Usage renders.
-            #   - not resolved, but a Usage was composed on an earlier pass: the Usage is kept
-            #     exactly as observed (kind and group read back from it). A transient empty lookup
-            #     - the same class of flap that once deleted real files behind the $clusterOk gate -
-            #     must never drop the parent app's deletion protection.
-            #   - not resolved, nothing observed: no Usage at all, and the status step (status/
-            #     status.yaml, which repeats this lookup) reports AppResolved: False with the reason
-            #     AppNotFound, naming the namespace and the five kinds it looked for.
-            # Deletion protection is therefore only ever "missing" for an env whose app has never
-            # existed, which is exactly the case where there is nothing to protect.
-            #
-            # $appName/$xrNamespace redeclared locally rather than reused from 00-cluster-gate.yaml
-            # - matches this catalog's existing per-file redeclaration convention (see
-            # compositions/secretstore's own templates, each independently redeclaring $spec/
-            # $appName), and keeps this file's own alphabetical position (globbed before
-            # app-usage.yaml, which is all that actually matters) independent of
-            # 00-cluster-gate.yaml's.
-            #
-            # Phase C: the old catalog.idp.io group is retired, so only catalog.hangar.io is looked up.
-            # $appGroup is still threaded into app-usage.yaml's of.apiVersion, and for a kept Usage it
-            # comes from the observed object, so a Usage created under an older group keeps matching.
+            # $appGroup is threaded into the Usage's of.apiVersion; for a kept Usage it comes from the observed
+            # object.
             <<- $spec := .observed.composite.resource.spec >>
             <<- $appName := $spec.appName >>
             <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
@@ -157,54 +112,33 @@ spec:
                 namespace: <<$xrNamespace>>
                 matchName: <<$appName>>
             ---
-            # Real Crossplane extra-resources lookup against the cluster registry
-            # (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-            # the first actual use of this mechanism in this catalog, confirmed against
-            # function-go-templating v0.12.3's own docs rather than assumed: a `kind:
-            # ExtraResources` meta-resource below asks Crossplane's core to fetch a named
-            # ConfigMap from the LOCAL cluster (the dev cluster, where this Composition's own Crossplane
-            # runs - matches Bootstrap-tier's centralized-on-dev design, no cross-cluster read
-            # needed for the gate itself). Standard two-pass behavior: the reconcile that first
-            # adds this requirement won't see data yet (.extraResources empty) - $clusterOk stays
-            # false, same "not found yet, retry next reconcile" shape already used for
-            # AppResolved/CicdOnboarded, not a new failure mode.
+            # The cluster-registry gate, and the variables every later file in this step uses.
             #
-            # $clusterOk/$appName/$env/$cluster/$xrName/$gitopsRepoUrl/$appRepoUrl/$tenantsRepo/
-            # $configMapGenerator are all declared once here, not redeclared per file below - Go
-            # template variables
-            # declared at this (unindented) scope persist for the rest of this template's
-            # execution across the --- separators, confirmed by this catalog's existing pattern
-            # of one big concatenated template per pipeline step (build-composition.sh).
+            # An ExtraResources requirement asks Crossplane for the registry ConfigMap named spec.cluster in
+            # crossplane-system on this (dev) cluster; charts/cluster-registry renders those ConfigMaps from the
+            # fleet's clusters.yaml. $clusterOk is true only for a record with type: upper and
+            # crossplaneReady: "true". On the first reconcile the requirement has not been fetched yet, so
+            # $clusterOk is false and the next reconcile retries; every resource behind the gate is declared
+            # without Delete, so this normal false window never deletes a file.
             #
-            # gitopsRepoUrl/appRepoUrl are bare (no .git suffix) - changed 2026-08-18, was
-            # .git-suffixed before. See nodejsapplication's own cicd-identity-yaml.yaml header
-            # for the full reasoning: PaC matches a Repository CR's spec.url against GitHub's
-            # webhook payload URL with an exact string compare, and that payload never has .git,
-            # so any .git-suffixed copy of these URLs breaks PaC matching wherever it's used.
-            # ArgoCD's own consumers of these values (tenant-appprojects' AppProject sourceRepos,
-            # the lower-env tier's live repoURL) are expected to tolerate the bare form fine -
-            # ArgoCD normalizes .git away when comparing repo URLs - live-verified as part of
-            # this same change (see gitops-cluster-dev-tenants/README.md's own Status section for
-            # the result), not just assumed from ArgoCD's docs.
+            # Variables declared here at the top level ($xrName, $appName, $env, $cluster, $appType,
+            # $gitopsRepo, $tenantsRepo, $platformOwner, $gitopsRepoUrl, $appRepoUrl, $configMapGenerator,
+            # $clearanceGate, $chart, $clusterType, $clusterOk) stay in scope for the rest of the step, across
+            # the --- separators: tools/build-compositions concatenates the step's files into one template.
             #
-            # Deliberately ONE YAML document in this file, not two - $clusterOk is computed from
-            # .extraResources (a fixed input available from the start of this template's
-            # execution, regardless of where in the text the ExtraResources requirement below is
-            # declared) entirely via template actions with no literal output, BEFORE the
-            # ExtraResources document itself. A second, separately `---`-delimited "document"
-            # containing only template actions would render to a blank/empty YAML document once
-            # executed - untested whether function-go-templating tolerates that, not worth
-            # risking when computing everything up front avoids the question entirely.
+            # Repo URLs are bare (no .git suffix): Pipelines-as-Code matches a Repository's URL against the
+            # webhook payload, which never has one.
+            #
+            # One YAML document only: the variables are computed from .extraResources with no output before the
+            # ExtraResources document, so this file never renders an empty document.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $appName := $spec.appName >>
             <<- $env := $spec.env >>
             <<- $cluster := $spec.cluster >>
             <<- $tenantsRepo := printf "gitops-cluster-%s-tenants" $cluster >>
-            <<- /* An InfraService's deploy repo is gitops-infra-<name> (no source repo exists, so the same repo
-                   is also its "app" repo), unlike an app's gitops-<name>. spec.appType says which; default app.
-                   Hard-coding gitops-<name> wrote an infra service's values.yaml to a repo that doesn't exist
-                   (seen live: gitops-skyport-broker instead of gitops-infra-skyport-broker). */ ->>
+            <<- /* An InfraService's deploy repo is gitops-infra-<name> (it has no source repo, so the same repo
+                   is also its "app" repo), unlike an app's gitops-<name>. spec.appType says which; default app. */ ->>
             <<- $appType := $spec.appType | default "app" >>
             <<- $gitopsRepo := printf "gitops-%s" $appName >>
             <<- if eq $appType "infra" >>
@@ -219,7 +153,7 @@ spec:
             <<- $clusterOk := false >>
             <<- $clusterType := "" >>
             <<- $crossplaneReady := "" >>
-            <<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
+            <<- /* scmOwner: the GitHub user or organization the fleet's repos live under, from the registry
                    record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
                    without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
                    owner-dependent objects fall back to what they already observe or wait. */ ->>
@@ -261,18 +195,16 @@ spec:
             # every create-once RepositoryFile (managementPolicies without "Update") this XR has already seen
             # reach Ready. zz-scaffold-ledger.yaml (same directory) writes it; a create-once document wraps itself
             # in `if not (has "<its name>" $scaffoldDone)` so it stops being composed once it is in the ledger,
-            # and Crossplane then deletes the managed resource - with no "Delete" policy the GitHub file stays.
-            # "Scaffold once, reconcile never": the file is real developer source after that first write, so
-            # there is nothing for the provider to observe every poll, and a later composition change to the
-            # template (or to the resource's identity fields) cannot touch an already-scaffolded repo.
+            # and Crossplane then deletes the managed resource. With no "Delete" policy the GitHub file stays.
+            # "Scaffold once, reconcile never": after that first write the file is developer source, the provider
+            # has nothing to poll, and a later change to the template cannot touch an already-scaffolded repo.
             #
-            # Why a ledger and not "compose until observed Ready, then stop": that was tried (2026-09-23 canary)
-            # and loops - stop composing, Crossplane deletes the MR, the next reconcile observes nothing and
-            # cannot tell "already scaffolded" from "brand new", so it creates again. The ledger is the durable
-            # memory. It lives in XR status (declared in the XRD, so the API server keeps it), is re-emitted on
-            # every reconcile as (observed ledger) UNION (create-once files observed Ready now), and a file is
-            # only dropped from the render on the reconcile AFTER it entered the ledger - so the ledger write
-            # always lands before the managed resource goes away.
+            # Why a ledger and not "compose until observed Ready, then stop": a resource that is no longer
+            # rendered is deleted, and the next reconcile cannot tell "already scaffolded" from "brand new", so it
+            # creates it again, in a loop. The ledger is the durable memory. It lives in XR status (declared in the
+            # XRD, so the API server keeps it), is re-emitted on every reconcile as (observed ledger) UNION
+            # (create-once files observed Ready now), and a file leaves the render only on the reconcile AFTER it
+            # entered the ledger, so the ledger write always lands before the managed resource goes away.
             #
             # XR recreate or cluster rebuild (XR status lost): the ledger is empty, so every scaffold file is
             # composed again. Two settings on every create-once document make that write-free:
@@ -281,89 +213,29 @@ spec:
             #   - overwriteOnCreate: false, so if Create is ever reached against an existing file (no
             #     external-name, or a misread observe) terraform-provider-github refuses ("refusing to
             #     overwrite existing file") and the MR stays Ready: False instead of committing the template.
-            # The adopted file is Ready, enters the ledger, and retires again two reconciles later. Verified on
-            # kiac-dev 2026-10-17 with provider-upjet-github v0.20.0-2.g7530c3d: pinned + false adopted an
-            # existing cicd.yaml (Ready, blob SHA unchanged); unpinned + false failed with the refusal, no commit.
-            # Before 2026-10-17 the gitops README, infraservice cicd.yaml stub, app cicd.yaml and AppEnv
-            # values.yaml still had overwriteOnCreate: true (and the first two no external-name): moving the
-            # skyport-auth/broker InfraServices to new namespaces rewrote cicd.yaml and README.md in both
-            # gitops-infra-skyport-* repos (78419e9, 67e02a8). Do not reintroduce true on a create-once file.
+            # The adopted file is Ready, enters the ledger, and retires again two reconciles later.
+            # tools/test_compositions.py fails any rendered create-once RepositoryFile without both settings.
             # Cost: a repo created with autoInit already has GitHub's README.md, so README scaffolds adopt that
-            # stub on a brand-new repo and their template content is never committed.
+            # stub on a brand-new repo and their template content is never committed (known-gaps #7).
             <<- $scaffoldDone := dig "status" "scaffold" "done" list .observed.composite.resource >>
             <<- if not $scaffoldDone >><<- $scaffoldDone = list >><<- end >>
             ---
-            # protection.crossplane.io/v1beta1 Usage - the real Crossplane primitive for the
-            # twice-confirmed AppProject/Application deletion-ordering bug (idp/docs/
-            # service-catalog-design.md §0 "Where Crossplane runs across a multi-cluster fleet"):
-            # pruning NodeJSApplication's own AppProject/tenant onboarding before this env's
-            # dependent ArgoCD Application finishes its own finalizer permanently stuck that
-            # Application. The design doc originally called for a homegrown extra-resources
-            # lookup on NodeJSApplication's own Composition (query for remaining
-            # ApplicationEnvironment XRs, refuse deletion if any exist) - superseded here once
-            # `kubectl api-resources` confirmed Crossplane itself ships a real primitive for
-            # exactly this: protection.crossplane.io/v1beta1 Usage (NOT the deprecated
-            # apiextensions.crossplane.io one - `kubectl explain` on that older kind warns to
-            # migrate), enforced by a live `crossplane-no-usages` admission webhook already
-            # installed with this cluster's Crossplane (nothing new to deploy). Native mechanism
-            # over a hand-rolled one: a clean, immediate admission-time rejection on `kubectl
-            # delete nodejsapplication` while any Usage still references it, not a finalizer
-            # hang - and needs ZERO changes to NodeJSApplication's own Composition/XRD, since the
-            # webhook + Usage controller do all the work purely by watching Usage objects,
-            # regardless of what composed them.
+            # A protection.crossplane.io/v1beta1 Usage that blocks deleting the app (spec.of) while this
+            # environment exists. Crossplane's admission webhook refuses the delete, so the app, AppProject and
+            # all, cannot be torn down while an environment still deploys from it.
             #
-            # spec.of targets the parent app by $appName (spec.appName - see
-            # xrds/applicationenvironment.yaml's own field description for why trusting the NAME
-            # here is safe even though it's otherwise "labeling/audit only, no live existence
-            # check" - only for the RepositoryFile writes elsewhere in this template, which
-            # already fail loudly and separately if $appName doesn't resolve to a real
-            # gitops-<appName> repo). The KIND is no longer hardcoded NodeJSApplication - $appKind
-            # comes from 00-app-kind-gate.yaml's own ExtraResources lookup, resolving to whichever
-            # of NodeJSApplication/SpringBootApplication actually exists by that name (see that
-            # file's header for why the hardcoded version broke SpringBootApplication envs).
+            # Kind and group come from 00-app-kind-gate.yaml; the Usage renders once the app has resolved and is
+            # then kept through a transient empty lookup ($renderUsage).
             #
-            # apiVersion is $appGroup (also from 00-app-kind-gate.yaml), not a hardcoded
-            # catalog.hangar.io literal - Tier 2 domain rename (memory
-            # project_tier2_domain_rename_plan.md): apps migrate to catalog.hangar.io one at a
-            # time, so this Usage must point at whichever group the real app currently lives
-            # under, or deletion protection silently stops matching the moment that app
-            # migrates (same failure class 00-app-kind-gate.yaml's header documents for the
-            # hardcoded-kind version of this bug).
+            # Not behind the $clusterOk gate: the environment references its app whether or not its cluster is
+            # eligible, so the app is protected either way.
             #
-            # spec.of.resourceRef carries NO namespace (2026-10-20): NodeJSApplication and
-            # ApplicationEnvironment are always onboarded into the same namespace by this catalog's
-            # convention (see both XRDs' own headers), and this Usage lands in the XR's namespace like
-            # every other namespaced composed resource here, so the app is implicitly in the Usage's own
-            # namespace. An explicit `of.resourceRef.namespace` is NOT harmless: Crossplane's Usage CRD
-            # (protection.crossplane.io/v1beta1, CEL) treats any explicit `of` namespace as cross-namespace
-            # and refuses it without `spec.by` - "cross-namespace "spec.of" is not allowed without "spec.by"
-            # resource". Once `by` was dropped (v0.3.157, below) every ApplicationEnvironment on hangar-dev
-            # went Synced: False / "Unsynced resources: app-usage" with that event (the pre-existing Usages,
-            # created with `by`, kept protecting; only the re-apply failed). Verified with a server dry run:
-            # the same Usage without the namespace is accepted, with it refused.
+            # of.resourceRef has no namespace: the Usage lands in the XR's namespace, which is the app's, and
+            # Crossplane's Usage CRD refuses an explicit `of` namespace without `by` ("cross-namespace spec.of
+            # is not allowed without spec.by").
             #
-            # Deliberately NOT wrapped in the $clusterOk gate every other resource in this directory
-            # is (see 00-cluster-gate.yaml). "This env references this app" (spec.appName) is true
-            # from XR creation regardless of whether the target cluster passed the registry gate -
-            # gating this on $clusterOk would let an ApplicationEnvironment targeting an
-            # unready/unregistered cluster exist with zero deletion protection on its parent app,
-            # reopening exactly the bug this resource exists to close.
-            #
-            # It IS gated on $renderUsage from 00-app-kind-gate.yaml (2026-10-08, review finding
-            # C6): the Usage renders once spec.appName has resolved to a real app kind, and keeps
-            # rendering with the kind and group read back from the observed Usage even if a later
-            # lookup comes back empty, so a transient flap never drops protection. Only an app that
-            # has never resolved gets no Usage - and then there is nothing to protect; the status
-            # step says so (AppResolved: False / AppNotFound) instead of the old silent
-            # "Unready resources: app-usage" from a Usage aimed at a NodeJSApplication that was
-            # never there.
-            #
-            # replayDeletion: true - defensive backstop for the race between this Usage's own
-            # creation and the Usage controller labeling NodeJSApplication crossplane.io/in-use
-            # (the label crossplane-no-usages' objectSelector keys off): if `kubectl delete
-            # nodejsapplication` somehow lands in that narrow window before the label is set, this
-            # replays the deletion attempt automatically once the last blocking Usage is actually
-            # gone, instead of leaving it needing a manual re-delete.
+            # replayDeletion: true retries an app delete that raced the Usage controller's in-use label, once
+            # the last Usage is gone.
             <<- if $renderUsage >>
             apiVersion: protection.crossplane.io/v1beta1
             kind: Usage
@@ -377,96 +249,28 @@ spec:
                 kind: <<$appKind>>
                 resourceRef:
                   name: <<$appName>>
-              # No `by` (airframe#111's finding, 2026-10-19): `by` used to be this ApplicationEnvironment itself. Crossplane's
-              # Usage controller holds a composed Usage until its `by` is gone, and this Usage carries the XR's controller ownerRef
-              # with blockOwnerDeletion, so any foreground delete of the XR (Argo CD's default prune) deadlocked: the XR waited
-              # for the Usage, the Usage for the XR. That is the "twice-confirmed, then not reproduced" deletion deadlock in
-              # gitops-cluster-*/02-argocd-apps/xr-requests/applicationset.yaml. Without `by` the Usage still blocks deleting the
-              # app while this environment exists, and is released as the environment's own delete reaches it; nothing composed
-              # here needs the app to outlive that (the files it wrote are in other repos, and the env cluster's Application is
-              # removed by that cluster's Argo CD on its own schedule either way).
+              # No `by`: a composed Usage is held until its `by` is gone, and this Usage carries the XR's
+              # controller ownerRef with blockOwnerDeletion, so naming the XR as `by` deadlocked any foreground
+              # delete of the XR (Argo CD's default prune). Without it the Usage still blocks deleting the app
+              # and is released as the environment's own delete reaches it.
               reason: <<printf "ApplicationEnvironment %s references %s %s via spec.appName - blocks app deletion until every referencing env is gone (idp/docs/service-catalog-design.md §0)" $xrName $appKind $appName | toJson>>
               replayDeletion: true
             <<- end >>
             ---
-            # Seeds this app's tenants/<appName>/identity.yaml on the TARGET cluster's own
-            # gitops-cluster-<cluster>-tenants repo - needed because NodeJSApplication only ever
-            # writes the devCluster's copy (gitops-cluster-dev-tenants today), but §6 of
-            # gitops-strategy.md scopes AppProject per cluster: an app deployed to N clusters
-            # needs N independently-generated AppProjects, each built by that cluster's own
-            # tenant-appprojects ApplicationSet from that cluster's own identity.yaml. Every
-            # ApplicationEnvironment targeting a given (app, cluster) pair writes this
-            # unconditionally and idempotently (same overwriteOnCreate: true, deterministic
-            # content, no "is this the first one for this cluster" branch needed - matches this
-            # catalog's general "redundant-but-harmless idempotent writes over a matrix
-            # generator" convention).
+            # Seeds tenants/<appName>/identity.yaml in the target cluster's tenants repo. That cluster's
+            # tenant-appprojects ApplicationSet builds the app's AppProject from it, so every cluster an app
+            # deploys to gets its own AppProject. Every environment of the app on this cluster writes the same
+            # file with the same content, so the repeated writes are harmless.
             #
-            # That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-            # "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML. Real, fleet-wide
-            # live bug - see springbootapplication's own src-repo.yaml for the full writeup.
+            # The nested platformIdentity: shape is the same one the app stacks write on the dev cluster, so
+            # there is one identity shape everywhere. type, githubOwner and both repo URLs come from
+            # 00-cluster-gate.yaml ($appType, $platformOwner, $gitopsRepoUrl, $appRepoUrl; URLs bare, no .git).
             #
-            # Renamed from cluster-app-yaml.yaml, content reshaped from flat app.yaml fields to
-            # the nested platformIdentity: schema (2026-08-18) - the two files this catalog wrote
-            # per app were "almost identical, one a subset of the other," sitting side by side in
-            # the same tenants/<app>/ directory on the dev cluster (see nodejsapplication's own
-            # cicd-identity-yaml.yaml header for the full history, including the real .git-suffix
-            # PaC-matching bug that made a naive merge unsafe until the whole system standardized
-            # on one no-.git convention). This file is that same consolidation applied to the
-            # OTHER cluster this catalog writes a tenant identity file onto - upper-env clusters
-            # other than the dev cluster, which never got a CICD-identity file at all before now (no
-            # platform-cicd instance runs there), only ever this one. Same nested schema as
-            # nodejsapplication's identity.yaml everywhere, even though THIS cluster's own
-            # tenant-appprojects chart still only reads .platformIdentity.appName/.gitopsRepoUrl
-            # today - one shape system-wide beats a leaner-but-different one per cluster, and
-            # costs nothing extra to write.
-            #
-            # appRepoUrl now populated for real (previously omitted - "no consumer at this level,
-            # omitted deliberately") - cheap and deterministic to compute from $appName, same
-            # reasoning nodejsapplication's own tenant-app-yaml.yaml (since retired) originally
-            # gave for including it there: record it now rather than needing a backfill pass
-            # across every already-onboarded (app, cluster) pair once a consumer (a lower-env
-            # tier or CICD onboarding on this cluster) actually needs it. type: app and
-            # catalogNamespace: platform-catalog are the same fixed platform constants
-            # nodejsapplication's identity.yaml uses - ApplicationEnvironment, like
-            # NodeJSApplication, only ever provisions regular applications.
-            #
-            # managementPolicies (everything except "Delete") - deliberately different from
-            # every other RepositoryFile in this catalog, which get the provider's default
-            # (management policies on, "*"/all actions). A real correctness issue found
-            # designing this, not discovered live: if this resource were owned 1:1 by whichever
-            # ApplicationEnvironment XR happens to compose it, deleting ONE env on a cluster
-            # (while a sibling env on that SAME cluster still exists) would delete the cluster's
-            # shared identity.yaml out from under it, breaking that cluster's AppProject for the
-            # surviving env. Excluding "Delete" means deleting any single env's XR never deletes
-            # the cluster's shared identity.yaml - cleaning it up when an app is fully
-            # decommissioned from a cluster becomes a deliberate, separate cluster-admin action,
-            # not automatic. An accepted, explicitly documented limitation, not silently left
-            # looking solved - and it means this rename does NOT retroactively delete any
-            # already-written tenants/<app>/app.yaml on a cluster this template already ran
-            # against (e.g. checkout-api on kind-prod); that cleanup is the same deliberate,
-            # separate action, done once by hand alongside this change.
-            #
-            # NOT spec.deletionPolicy: Orphan - a real, live gotcha this catalog hadn't hit
-            # before. provider-upjet-github v0.19.1's RepositoryFile CRD has no such field at
-            # all (confirmed via `kubectl explain repositoryfile.spec` after a real
-            # ReconcileError: ".spec.deletionPolicy: field not declared in schema") - this
-            # provider version uses the newer ManagementPolicies mechanism exclusively instead,
-            # which is Crossplane's real replacement for deletionPolicy generally. Worth
-            # checking `kubectl explain` for whichever field a provider version actually
-            # supports before assuming the older name still applies.
-            #
-            # $appName/$cluster/$xrName/$platformOwner/$tenantsRepo/$gitopsRepoUrl/$appRepoUrl all
-            # come from 00-cluster-gate.yaml - see that file's header. gitopsRepoUrl/appRepoUrl
-            # are bare (no .git suffix) there now, not just here - see this catalog's own
-            # cicd-identity-yaml.yaml header for why that convention won, system-wide.
-            #
-            # crossplane.io/external-name added, format "<repo>:<file>:" - same class of bug as
-            # nodejsapplication's own src-repo.yaml RepositoryFiles (a cluster rebuild wipes
-            # Crossplane's state but not GitHub's, so a stateless MR defaults to Create). Lower
-            # stakes here since content is deterministic and "Update" is already in this resource's
-            # own managementPolicies (it self-heals either way), but a fresh Create still means an
-            # unnecessary re-commit every rebuild, and consistent adopt-not-recreate behavior beats
-            # relying on Update to paper over it.
+            # Platform-owned, so it keeps Update (only this Composition writes it), but has no Delete: the file
+            # is shared by every environment of the app on this cluster, so deleting one environment must not
+            # remove it. Removing it when the app leaves the cluster is a person's job (docs/user/
+            # decommission-app.md). The external-name is pinned ("<repo>:<file>:", quoted) so a rebuilt cluster
+            # adopts the file instead of committing it again.
             <<- if $clusterOk >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile
@@ -495,10 +299,9 @@ spec:
                 commitMessage: <<printf "Onboard %s to %s: add tenants/%s/identity.yaml" $appName $cluster $appName | toJson>>
             <<- end >>
             ---
-            # Seeds <cluster>/<env>/configmap/kustomization.yaml in the app's gitops repo when spec.configMapGenerator is true
-            # (known gap 1, closed 2026-10-19). The flag makes the tenant-onboarding ApplicationSet add a third Argo CD source at
-            # that folder; with nothing in it the Application fails to generate manifests ("app path does not exist") until
-            # someone adds the folder by hand (baggage-api staging, then gate-api staging and prod on hangar-prod, 2026-10-19).
+            # Seeds <cluster>/<env>/configmap/kustomization.yaml in the app's gitops repo when spec.configMapGenerator is true.
+            # The flag makes the tenant-onboarding ApplicationSet add a third Argo CD source at that folder, and with nothing in
+            # it the Application fails to generate manifests ("app path does not exist").
             #
             # What it seeds: an empty Kustomize configMapGenerator named <appName>-app-config with disableNameSuffixHash, so the
             # ConfigMap name is fixed and values.yaml can reference it as configMaps: existingConfigMap. An empty generator
@@ -622,54 +425,27 @@ spec:
                 commitMessage: <<printf "Onboard %s %s: add tenants/%s/xr-requests/secretstore-%s.yaml" $appName $env $appName $env | toJson>>
             <<- end >>
             ---
-            # Commits tenants/<appName>/<env>/identity.yaml into that cluster's own
-            # gitops-cluster-<cluster>-tenants - read by that repo's tenant-onboarding
-            # ApplicationSet (git generator over tenants/*/*/identity.yaml) to render the real
-            # deployment Application via airframe-application. Matches
-            # gitops-cluster-dev-tenants/README.md's own documented identity.yaml shape exactly
-            # (appName/gitopsRepoUrl/githubOwner/env) - deliberately duplicating the sibling
-            # per-app tenants/<appName>/identity.yaml's own gitopsRepoUrl/githubOwner rather than
-            # requiring the ApplicationSet to join two files (same reasoning that README already
-            # gives). Different file, different consumer, DELIBERATELY not the same nested
-            # platformIdentity: shape that sibling file uses (see cluster-identity-yaml.yaml's own
-            # header, and nodejsapplication's cicd-identity-yaml.yaml, for why THAT file's schema
-            # consolidated app.yaml into itself 2026-08-18) - nothing here reads
-            # That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-            # "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML. Real, fleet-wide
-            # live bug - see springbootapplication's own src-repo.yaml for the full writeup.
+            # Commits tenants/<appName>/<env>/identity.yaml in the target cluster's tenants repo. That
+            # cluster's tenant-onboarding ApplicationSet (a git generator over tenants/*/*/identity.yaml)
+            # renders the environment's Application from it, through the airframe-application chart. This is the
+            # file that makes the environment exist on the cluster: without it the Application is pruned.
             #
-            # .platformIdentity.*, forcing that wrapper on would just be cosmetic. gitopsRepoUrl
-            # IS now bare (no .git suffix), same system-wide convention as every other copy of
-            # this URL, even though this file's own consumer (idp's tenant-onboarding
-            # ApplicationSet) never required the change - one URL format everywhere beats a
-            # case-by-case exemption. No appRepoUrl here - no consumer at the per-env level.
+            # A flat shape (appName, gitopsRepoUrl, githubOwner, env), not platformIdentity:, because that is what
+            # the ApplicationSet reads; it repeats the per-app file's URL and owner so the ApplicationSet never
+            # joins two files. Optional keys are written only when they mean something, so an environment that
+            # sets none of them has exactly the four keys:
+            #   type: infra         an InfraService environment, whose namespace is infra-<name>-<env>;
+            #   runtime             the app's runtime from its kind (00-app-kind-gate.yaml), passed to the chart
+            #                       as observability.runtime for OpenTelemetry auto-instrumentation; none for an
+            #                       InfraService;
+            #   configMapGenerator  true only: the ApplicationSet adds the <cluster>/<env>/configmap source;
+            #   clearanceGate       true only: the ApplicationSet marks the Application for the cluster's gate
+            #                       agent;
+            #   chart               spec.chart's fields, when the environment renders a non-default chart.
             #
-            # $appName/$env/$cluster/$xrName/$platformOwner/$tenantsRepo/$gitopsRepoUrl/
-            # $configMapGenerator all come from 00-cluster-gate.yaml - see that file's header for
-            # why they're declared once there instead of redeclared per file, and why this whole
-            # resource is wrapped in the $clusterOk gate.
-            #
-            # configMapGenerator (added 2026-08-22): only emitted when true, never a literal
-            # `configMapGenerator: false` line - keeps identity.yaml's shape unchanged for every
-            # env that hasn't opted in, matching the ApplicationSet's own `hasKey` gate (absent
-            # key, not false value, is what "not opted in" means there).
-            #
-            # clearanceGate (W-43): only emitted when true, same as configMapGenerator - absent, not false, means "not asked", so an
-            # identity.yaml that has not opted in is byte-for-byte what it was. The ApplicationSet reads it with `dig`.
-            #
-            # crossplane.io/external-name added, format "<repo>:<file>:" - same cluster-rebuild fix
-            # as this composition's own cluster-identity-yaml.yaml (see that file's header): avoids
-            # an unnecessary re-Create/re-commit of this platform-owned, self-healing file every
-            # rebuild.
-            #
-            # managementPolicies (no "Delete") - added 2026-09-16 alongside the same fix on
-            # secretstore-xrs.yaml/values-yaml.yaml in this same directory, after a live
-            # $clusterOk-gate-flap deletion of the LATTER caused real Infisical project/secret
-            # loss (checkout-api-kind-prod, order-api-kind-prod). This file is exactly as exposed
-            # to that same race (single-owner per env, no managementPolicies = provider default
-            # "*") and its blast radius is worse if hit: this is the file the tenant-onboarding
-            # ApplicationSet's git generator reads to render the env's Application at all - losing
-            # it would prune the entire deployed workload for that env, not just its config.
+            # Platform-owned: Update stays, Delete does not (a $clusterOk flap must never delete the file that
+            # keeps the environment's workload alive). External-name pinned ("<repo>:<file>:", quoted) so a
+            # rebuilt cluster adopts it.
             <<- if $clusterOk >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile
@@ -720,83 +496,28 @@ spec:
                 commitMessage: <<printf "Onboard %s %s: add tenants/%s/%s/identity.yaml" $appName $env $appName $env | toJson>>
             <<- end >>
             ---
-            # Commits <cluster>/<env>/values.yaml into the app's own gitops-<appName> repo
-            # (already created, empty, by NodeJSApplication - see that XRD's own header). Read by
-            # gitops-cluster-<cluster>/02-argocd-apps/tenant-onboarding/applicationset.yaml's
-            # second source ($ref'd valueFiles: - $appsrc/<cluster>/{{.env}}/values.yaml).
+            # Seeds <cluster>/<env>/values.yaml in the app's gitops repo (gitops-<appName>, or
+            # gitops-infra-<appName> for an InfraService). The target cluster's tenant-onboarding ApplicationSet
+            # passes it to the chart as a value file. Behind the $clusterOk gate (00-cluster-gate.yaml).
             #
-            # $clusterOk/$appName/$env/$cluster/$xrName all come from 00-cluster-gate.yaml,
-            # declared once there - see that file's own header for why. Wrapped in the gate: if
-            # the target cluster isn't a registered, crossplaneReady upper-env cluster, this
-            # resource simply isn't rendered at all - the status step reports ClusterReady: False
-            # instead, same "structural backstop, refuse rather than partially succeed" instinct
-            # already used for the ClusterReady condition (status/status.yaml).
+            # Identity only: appName, appType, cluster, clusterType and envName. clusterType is the registry
+            # record's type (always upper here), from which the chart picks its secret layout. No rollout: key:
+            # the environment gets the chart's default workload, and nothing renders until Glidepath's
+            # release.yaml names an image. "This environment runs no service" is rollout.enabled: false, which a
+            # person sets.
             #
-            # clusterType (2026-10-16) is the target cluster's registry `type`, read by 00-cluster-gate.yaml
-            # (always "upper" here: the gate admits nothing else). The chart decides its dev-vs-upper secret
-            # layout from it instead of comparing `cluster` with a dev cluster name it used to default.
-            #
-            # Identity only, no rollout: key (2026-10-10). The environment gets the chart's default
-            # workload (a service), and nothing renders until a release names an image (release.yaml,
-            # written by Glidepath). This used to seed rollout: null as "nothing deployed yet", but that
-            # value means "this environment runs no service": with the release file split, release.yaml
-            # could not undo it, so the first release rendered no Rollout and the chart's release-tracking
-            # guard failed (sky-marshall staging, 2026-10-10). "No service here" is now an explicit
-            # rollout.enabled: false that a person sets; "not deployed yet" is the absence of a release.
-            #
-            # managementPolicies (no "Update", and - 2026-09-16 - no "Delete" either):
-            #
-            # No "Update": real bug hit live 2026-08-18: without this, the provider's default
-            # "*" policy drift-corrects any post-bootstrap edit (checkout-api-kind-prod-prod's
-            # real rollout.image/ports config) back to this static rollout: null on the next
-            # reconcile - confirmed via the file's own git history, a "Bootstrap prod
-            # environment" commit reverting the developer's "update app config" commit ~17
-            # minutes later. Same fix, same reasoning, as nodejsapplication's src-repo.yaml
-            # already applied to package.json/index.js/Containerfile/.gitignore/README.md - this
-            # file is exactly that same category (scaffold once, developer/CI owns it after),
-            # just missed when that fix was made since it lives in a different Composition.
-            # Deliberately different from THIS Composition's own cluster-identity-yaml.yaml,
-            # which keeps full management (including Update) because nothing but the
-            # Composition should ever touch that one.
-            #
-            # No "Delete" either: a THIRD occurrence of the same class of bug, live-confirmed
-            # 2026-09-15 on order-api - the real, already-deployed prod release
-            # (rollout.image + the full releaseTracking block, tag 0.1.4-d3c2570) got wiped
-            # back to this bootstrap rollout: null, ~18 minutes after pre-prod was onboarded
-            # as a brand-new sibling env on the SAME cluster. Root cause: this resource is
-            # gated behind the "if $clusterOk" conditional (00-cluster-gate.yaml), and $clusterOk is
-            # computed from an ExtraResources lookup of ONE ConfigMap shared by every
-            # ApplicationEnvironment XR targeting the same cluster (matched by cluster name
-            # alone, not by env) - that file's own header already documents this lookup as
-            # having a normal "not found yet on the first pass" transient-false window. When
-            # that window lands on an EXISTING env's reconcile (not just a brand-new XR's
-            # first pass) while a sibling env's onboarding is in flight, this resource
-            # briefly drops out of the desired set; with Delete allowed, Crossplane actually
-            # deleted the real GitHub file, and the very next reconcile (once $clusterOk goes
-            # true again) re-Created it via overwriteOnCreate: true with the bootstrap
-            # content, since Crossplane's own record of ever having managed it was gone.
-            # cluster-identity-yaml.yaml already excludes Delete for a related reason (a
-            # shared per-cluster file mustn't vanish when one sibling env's XR is deleted) -
-            # same remedy applies here for a different trigger (a transient gate flap, not a
-            # deliberate XR deletion): losing Delete means a real env's decommission leaves
-            # its values.yaml orphaned in gitops-<app> until a human cleans it up - a
-            # deliberate, accepted tradeoff, the same one already made for the shared files,
-            # and clearly preferable to silently destroying a live, deployed release's
-            # config out from under it.
-            #
-            # crossplane.io/external-name added, format "<repo>:<file>:" - same class of bug as the
-            # 2026-08-18 Update-policy fix above, hit again live 2026-09-02 via a different trigger:
-            # a cluster rebuild wipes Crossplane's state but not GitHub's, so this MR comes back with
-            # no external-name, defaults to Create, and overwriteOnCreate: true silently overwrites
-            # a real developer/CI-edited values.yaml (image tag, rollout config) with the bootstrap
-            # rollout: null again. This is the highest-stakes file in the whole catalog to get this
-            # wrong - it's what's actually deployed. Setting external-name makes the MR adopt the
-            # existing file on rebuild instead of re-Creating over it.
-            #
-            # That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-            # "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML. Real, fleet-wide
-            # live bug (every app-scaffolding composition in this catalog was Synced: False from
-            # this) - see springbootapplication's own src-repo.yaml for the full writeup.
+            # A create-once scaffold: after the first write the file belongs to the developer and the release
+            # process, so the Composition must never write it again.
+            #   - No Update: the provider would drift-correct a developer's edit back to this content.
+            #   - No Delete: the $clusterOk gate can briefly read false on an existing environment's
+            #     reconcile; with Delete allowed, that flap deletes the live file and the next pass re-creates
+            #     it from this template.
+            #   - external-name pinned to "<repo>:<file>:" (quoted: the trailing colon is invalid plain YAML)
+            #     and overwriteOnCreate: false: after a cluster rebuild or XR recreate, the provider adopts the
+            #     existing file instead of overwriting it.
+            #   - Ledgered in status.scaffold.done (00-scaffold-done.yaml) and then no longer composed.
+            # The cost of no Delete: decommissioning an environment leaves this file behind for a person to
+            # remove.
             <<- if $clusterOk >>
             <<- if not (has "values-yaml" $scaffoldDone) >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
@@ -873,49 +594,27 @@ spec:
         source: Inline
         inline:
           template: |
-            # Two custom conditions, both always present, each true or false for a stated reason
-            # (2026-10-08, review findings C5 and C6):
+            # The step that reports ApplicationEnvironment's two custom conditions, each always present and
+            # True or False for a stated reason:
             #
-            #   ClusterReady   whether spec.cluster passed the registry gate (§0 of
-            #                  service-catalog-design.md). True once the registry entry is
-            #                  type: upper with crossplaneReady: "true"; False (ClusterNotEligible)
-            #                  until then. Used to be reported only when False, which left "gate
-            #                  passed" indistinguishable from "gate never evaluated".
-            #   AppResolved    whether spec.appName names a real app XR (NodeJSApplication,
-            #                  SpringBootApplication, PythonApplication, GoApplication or
-            #                  InfraService) in this namespace - the lookup 00-app-kind-gate.yaml
-            #                  makes to aim the deletion-protecting Usage. False with reason
-            #                  AppLookupPending on the very first pass (the requirement has not
-            #                  been fetched yet), False with reason AppNotFound when none of the
-            #                  five kinds exist by that name (a typo, or an env requested before
-            #                  its app), True once one does - or once a Usage was composed on an
-            #                  earlier pass, which proves it did resolve (the gate keeps that Usage
-            #                  through a transient empty lookup, so this mirrors it).
+            #   ClusterReady   whether spec.cluster passed the registry gate: True (ClusterEligible) once its
+            #                  registry record is type: upper with crossplaneReady: "true", False
+            #                  (ClusterNotEligible) until then.
+            #   AppResolved    whether spec.appName names a real app XR in this namespace (the lookup
+            #                  00-app-kind-gate.yaml makes to aim the Usage): False/AppLookupPending on the
+            #                  first pass, False/AppNotFound when none of the five kinds has that name, True
+            #                  once one does, or once a Usage was composed earlier (the gate keeps that Usage
+            #                  through a transient empty lookup, so this condition does too).
             #
-            # WorkloadDeployed is gone. It was computed from "values.yaml was seeded with
-            # rollout: null" (the bootstrap no longer seeds that either) and never from the live Rollout - which runs on ANOTHER cluster, so
-            # this Composition cannot observe it - and therefore stayed False forever: every live
-            # env reported WorkloadDeployed=False while its app was serving traffic, and the
-            # architecture doc claimed the opposite. A condition that can only ever be False
-            # misleads every reader, human or agent. Whether a workload is deployed is the target
-            # cluster's Rollout and Argo CD Application status, read there (Tower does, the
-            # walkthroughs do); it is not this XR's to report.
+            # There is deliberately no "deployed" condition: the workload runs on the target cluster, which this
+            # Composition cannot observe. Read it there (the Rollout and the Argo CD Application; Tower does).
             #
-            # Redeclares the ExtraResources requirements 00-cluster-gate.yaml and
-            # 00-app-kind-gate.yaml (the render-github-resources step) already declare, rather than
-            # assuming this step can see that step's now-out-of-scope template variables - each
-            # pipeline step is a separate function-go-templating invocation with its own template
-            # execution. function-go-templating's own docs confirm extraResources ARE cached in the
-            # pipeline context and passed to later steps, so this doesn't trigger a second live
-            # fetch - but redeclaring keeps this step self-contained and correct even if the
-            # pipeline ever gets reordered, matching this catalog's general "repetition over
-            # cross-file coupling" convention.
+            # Each pipeline step is a separate template execution, so this step declares the same
+            # ExtraResources requirements as render-github-resources instead of relying on its variables.
+            # Crossplane caches extra resources for the pipeline, so this is not a second fetch.
             #
-            # Ready itself stays real (whatever detect-ready, the pipeline step before this one,
-            # computes from whichever - if any - composed resources actually exist). Direct
-            # extension of NodeJSApplication's own cicd-onboarding-status mechanism -
-            # function-go-templating reserves Ready/Healthy/Synced and errors if a Composition
-            # tries to set them directly via ClaimConditions - confirmed live during that build.
+            # Ready itself comes from the detect-ready step before this one; function-go-templating refuses to
+            # set Ready, Healthy or Synced through ClaimConditions.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $appName := $spec.appName >>

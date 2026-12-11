@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Prune old CompositionRevisions (review C12). Dry run unless --apply.
+"""Prune old CompositionRevisions. Dry run unless --apply.
 
-Crossplane creates a CompositionRevision for every change to a Composition and never deletes one: kiac-dev
-had 82, up to 9 per Composition. They are immutable snapshots; an XR only ever uses the one its
-spec.crossplane.compositionRevisionRef names (with compositionUpdatePolicy Automatic, the newest). This
-deletes a revision only when BOTH hold:
+Crossplane creates a CompositionRevision for every change to a Composition and never deletes one, so
+they pile up on a cluster whose Compositions change often. They are immutable snapshots; an XR only
+ever uses the one its spec.crossplane.compositionRevisionRef names (with compositionUpdatePolicy
+Automatic, the newest). This deletes a revision only when BOTH hold:
 
   - no XR of any catalog kind references it (every XR on the cluster is read, all namespaces), and
   - it is not among the newest --keep revisions of its Composition (by spec.revision).

@@ -1,5 +1,4 @@
-# What Glidepath's deploy-ecs.yaml needs to deploy to this service with no stored key (2026-10-16, the ECS half of
-# ~/tech/SPEC-glidepath-deployer-federation.md; Airframe docs/admin/cloud-credentials.md).
+# What Glidepath's deploy-ecs.yaml needs to deploy to this service with no stored key (docs/admin/cloud-credentials.md).
 #
 # ECR repository <family> (the service's name): deploy-ecs copies every build here from ghcr.io, because Fargate can
 # pull a private image only from ECR (or with a Secrets Manager credential per task definition). The task's
@@ -17,7 +16,7 @@
 # The role is created only once the registry carries the account, the boundary and the issuer (no access-key mode;
 # TargetReady then says AwsEcsTargetNeedsWebIdentity). Once it exists it is always rendered: if the registry can't be
 # read for a reconcile, it is re-declared from its own observed spec instead of being dropped, which would delete it
-# in AWS (business rule CRED-09).
+# in AWS ("never gate what already exists", docs/admin/cloud-credentials.md).
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
 <<- $repoName := $family >>
 <<- $deployRoleName := printf "glidepath-deploy-ecs-%s" (trunc 43 $family) >>

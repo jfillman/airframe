@@ -95,7 +95,7 @@ def main():
                    any(c.get("type") == "TargetReady" and c.get("reasons") for c in lambda_target.get("conditions", []))
                    and bool(lambda_target.get("verify"))))
 
-    # Q13: Can an agent learn how to check ANY kind works, not just the components (A3)?
+    # Q13: Can an agent learn how to check ANY kind works, not just the components?
     every = {**ask("components"), **targets, **ask("kinds")}
     checks.append(("Q13 every XRD kind has a verify contract", len(every) == len(xrds)))
     steps = ask("verify", "postgresql")

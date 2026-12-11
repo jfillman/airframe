@@ -2,8 +2,7 @@
 
 Glidepath's three cloud deploy targets (`deploy.target: aws-lambda`, `aws-ecs` and
 `azure-container-apps`) only ever *update* something that already exists: a Lambda function's image,
-an ECS service's task definition, a Container App's image. Until 2026-10-08 the function, the
-service and the app had to be made by hand before the first deploy. Three catalog XRDs now stand that
+an ECS service's task definition, a Container App's image. Three catalog XRDs stand that
 minimum infrastructure up, and tear it down, on request:
 
 | XRD | Stands up | For |
@@ -35,9 +34,7 @@ being tested.
   assumes it, and so does Glidepath's deploy step. The ServiceAccount comes from the app's Glidepath chart; the
   Job's pod can't start until it exists. No AWS key is stored anywhere. On a cluster without those three
   registry fields the target creates the repository and the execution role, then stops with
-  `TargetReady: AwsLambdaTargetNeedsWebIdentity`. (Until v0.3.147 the Job could use an access key from
-  `spec.credentialsSecret` instead; that mode is gone, because Glidepath can't deploy to a function bootstrapped
-  that way.)
+  `TargetReady: AwsLambdaTargetNeedsWebIdentity`. There is no access-key mode.
 - For an ECS target, the same **web identity**: the target creates an ECR repository named after the service
   (`<appName>-<env>`) and `glidepath-deploy-ecs-<appName>-<env>`, a role trusted only by `glidepath-cloud-deployer`
   in the app's `-cicd` namespace and allowed only to push to that repository, register task definitions, update
@@ -50,8 +47,8 @@ being tested.
 
 Once a target has created its function (or service), the function stays for as long as the XR exists. Deleting
 the bootstrap Job to retry it, or a change in how credentials are set up, never removes it: the composition only
-decides when to create things, and keeps everything that already exists (v0.3.144, after the 2026-10-16 incident in
-[cloud-credentials.md](../admin/cloud-credentials.md#a-rule-for-composition-authors-never-gate-what-already-exists)).
+decides when to create things, and keeps everything that already exists
+([cloud-credentials.md](../admin/cloud-credentials.md#a-rule-for-composition-authors-never-gate-what-already-exists) has the rule).
 Deleting the XR is the only way to remove the function, its URL and its roles.
 
 ## Requesting one
@@ -88,8 +85,7 @@ spec:
 `appName` and another `env`, e.g. `env: prod`: it gets its own cluster and service (`smoke-ecs-prod`), network, ECR
 repository and deploy role (`glidepath-deploy-ecs-smoke-ecs-prod`), so dev and prod share nothing in AWS. Then add the
 environment to `cicd.yaml` with the block from the new target's `status.cicd`, typically as `tier: flight` so it is
-deployed only through a release pin PR. (Until 2026-10-17 the cluster was named `<appName>` and a second target
-would have claimed the first one's cluster; a target created before then keeps its cluster's name.)
+deployed only through a release pin PR. (An older target's cluster is named `<appName>`; it keeps that name.)
 
 ```yaml
 apiVersion: catalog.hangar.io/v1alpha1

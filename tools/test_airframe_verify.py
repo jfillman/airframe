@@ -202,7 +202,7 @@ def main():
     fe = next(r for r in results if r["id"] == "function-exists")
     expect("unresolved status template fails clearly", fe["status"] == "fail" and "status.functionName" in fe["detail"], fe)
 
-    # 7. Synced=False is classified: a CNPG webhook outage is named, an unknown cause is quoted, True passes (C8)
+    # 7. Synced=False is classified: a CNPG webhook outage is named, an unknown cause is quoted, True passes
     sc, xrd = av.find_kind(contract, "postgresql")
     pg_msg = next(k for k in sc["knownFailures"] if k["id"] == "CNPGWebhookUnavailable")["example"]
     for msg, want in ((pg_msg, "CNPGWebhookUnavailable"),

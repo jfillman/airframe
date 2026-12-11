@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CON-1: every rule id the validator can emit has an entry in the rule catalog, and the contract publishes it.
+"""Every rule id the validator can emit has an entry in the rule catalog, and the contract publishes it.
 
 The ids come from the validator's own source, not a hand list: every string constant in
 tools/airframe-validate and tools/deadend_rules.py that is exactly a rule id (AF-<AREA>-<NNN>) is an id

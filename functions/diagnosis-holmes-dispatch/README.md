@@ -1,80 +1,46 @@
 # diagnosis-holmes-dispatch
 
-Thin replacement for `ai-rollout`'s bespoke `diagnosis-job/agent.py`. Where
-`agent.py` ran its own Claude tool-use loop (spawning `kubernetes-mcp-server`
-and `github-mcp-server` as stdio subprocesses, holding its own
-`ANTHROPIC_API_KEY` + `GITHUB_PERSONAL_ACCESS_TOKEN`), this script holds
-**neither credential** — it makes exactly one HTTP call to an
-already-running, shared [HolmesGPT](https://github.com/robusta-dev/holmesgpt)
-service (`POST /api/chat`), which has its own standing credentials and its
-own k8s + GitHub MCP toolsets already wired up.
+The diagnosis Job's image. [`../function-rollout-watcher`](../function-rollout-watcher)
+composes a `batch/v1` Job running it when an app's Rollout goes `Degraded` or
+`Error`. It makes one HTTP call to the cluster's
+[HolmesGPT](https://github.com/robusta-dev/holmesgpt) service
+(`POST /api/chat`) with an investigation brief, then posts the result to Slack
+when the app turned notifications on.
 
-Rendered by [`../function-rollout-watcher`](../function-rollout-watcher)'s
-`build_diagnosis_job()` as a plain `batch/v1` Job, using the same env-var
-contract the original `diagnosis-job` used
-(`ROLLOUT_NAME`/`ROLLOUT_NAMESPACE`/`GITOPS_*`/`SRC_*`) — the same
-investigation protocol (mono vs. polyrepo branching, the three root-cause
-classes, PR format requirements) is ported into `additional_system_prompt`
-rather than a hardcoded `SYSTEM_PROMPT` constant, so it travels with the
-request instead of living in code.
+The Job holds no model or GitHub credentials: Holmes has its own, along with its
+own Kubernetes and GitHub tools. Holmes investigates and, when it finds a fix,
+opens a pull request against the app's GitOps repo or source repo.
 
-## Why a separate Job at all, instead of the Composition Function calling
-## Holmes directly
+A separate Job, not a call from the function, because an investigation takes
+minutes and a composition function has to return within a reconcile.
 
-A real investigation can take several minutes (HolmesGPT's own agentic tool
-loop, live-verified taking ~8 minutes on the `widget-api` demo). Crossplane
-Composition Functions need to return quickly within a reconcile — they can't
-block on that. The Job still exists for the same reason it always did:
-somewhere to run a long-lived, fire-and-forget call. What changed is what's
-*inside* the Job: previously a full agent, now a single `requests.post(...)`
-plus response handling.
+## Environment
 
-## Required environment variables
-
-Same as the original `diagnosis-job`, set by `function-rollout-watcher`'s
-`build_diagnosis_job()` — see that function's `fn.py` for the exact mapping:
+Set by `build_diagnosis_job()` in the function's `fn.py`:
 
 ```
 ROLLOUT_NAME, ROLLOUT_NAMESPACE
 GITOPS_OWNER, GITOPS_REPO, GITOPS_BASE_BRANCH, GITOPS_MANIFEST_PATH
 SRC_OWNER, SRC_REPO, SRC_BASE_BRANCH, SRC_PATH
+NOTIFY_SLACK_ENABLED, NOTIFY_SLACK_CHANNEL, SLACK_WEBHOOK_URL  (only with notifications.slack.enabled)
 ```
 
-Optional: `HOLMES_URL` (defaults to the in-cluster HolmesGPT Service DNS
-name), `HOLMES_MODEL` (defaults to Holmes' own configured model).
+Optional: `HOLMES_URL` (defaults to the in-cluster HolmesGPT Service),
+`HOLMES_MODEL` (defaults to Holmes' configured model). `notify.py` also has a
+PagerDuty backend that is a stub.
 
 ## RBAC
 
-None. The Job's `ServiceAccount` (`diagnosis-dispatch`) carries zero RBAC
-grants — it never touches the Kubernetes API directly, only HTTP to Holmes.
-This is a real reduction from the original `diagnosis-agent` Role
-(pods/logs/events/rollouts read access), not just a style choice: the
-investigation work moved to Holmes, which already has its own (broader,
-cluster-wide) RBAC.
-
-## Live-verified
-
-2026-08-13, on a fresh `kind-dev` cluster: a real broken canary rollout
-(`ai-rollout`'s image-tag break scenario) triggered a real dispatch, Holmes
-investigated for real, and opened a real PR —
-[jfillman/idp#8](https://github.com/jfillman/idp/pull/8). See
-[`../function-rollout-watcher`](../function-rollout-watcher)'s README for
-the full result.
+None. The Job's ServiceAccount, `diagnosis-dispatch`, has no grants: the Job
+never calls the Kubernetes API.
 
 ## Build and push
 
-Same registry/auth notes as `function-rollout-watcher` apply (plain OCI
-image, not an xpkg — this one's just a normal container image referenced
-directly in the rendered Job spec):
+A plain OCI image, referenced by tag in the RolloutWatch Composition's
+`diagnosisJobImage` input. No workflow builds it; it is built and pushed by
+hand:
 
 ```shell
 docker build -t ghcr.io/jfillman/diagnosis-holmes-dispatch:<tag> .
 docker push ghcr.io/jfillman/diagnosis-holmes-dispatch:<tag>
 ```
-
-Not yet pushed anywhere durable — the `kind-dev` proof used a locally built
-image (`kind load docker-image`), referenced as
-`localhost/diagnosis-holmes-dispatch:latest` in the Composition's
-`diagnosisJobImage` input. Needs a real registry push (matching
-`function-rollout-watcher`'s `v0.2.0-holmes-dispatch` tag convention) before
-this is usable on any cluster that isn't `kind-dev` itself.

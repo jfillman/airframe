@@ -1,55 +1,18 @@
-# ExtraResources lookup resolving which real XR kind $appName actually is - one of
-# NodeJSApplication, SpringBootApplication, PythonApplication, GoApplication or InfraService
-# (InfraService added 2026-09-25: skyport-broker's kind-prod env sat at "Unready resources:
-# app-usage" because its Usage pointed at a NodeJSApplication that doesn't exist).
-# Added once SpringBootApplication went from "future" (xrds/applicationenvironment.yaml's
-# own appName description already anticipated it, written before either existed) to
-# real and app-usage.yaml's previously-hardcoded `kind: NodeJSApplication` was found
-# live to break it. Extended again for PythonApplication/GoApplication - found live
-# the same way: search-api-kind-prod-prod's Usage resolved to `of: {kind:
-# NodeJSApplication}` (this gate's own prior default-if-neither-resolves fallback),
-# which doesn't exist for a PythonApplication-owned app, stuck at Ready: False the
-# same way order-api's did before this gate existed at all.
+# Which kind of app spec.appName names: NodeJSApplication, SpringBootApplication,
+# PythonApplication, GoApplication or InfraService. Crossplane requirements are typed per kind, so
+# there are five lookups, and the first that finds the name wins.
 #
-# That hardcoding wasn't just wrong labeling: app-usage.yaml's own header claimed a
-# Usage whose `of` target doesn't exist is "simply never matched...harmless no-op" -
-# true only for the deletion-protection webhook's purpose. In practice the Usage
-# controller never sets a status.conditions[Ready] on an unmatched Usage, and
-# function-auto-ready gates THIS composite's own Ready condition on every composed
-# resource reaching Ready - so a SpringBootApplication-owned env stayed
-# "Unready resources: app-usage" forever. Confirmed live: order-api-kind-prod-prod
-# stuck at Ready: False until this fix; checkout-api-kind-prod-prod (a real
-# NodeJSApplication) unaffected throughout, its Usage already Ready: True.
+# app-usage.yaml aims the deletion-protecting Usage at the kind found here. A Usage aimed at a kind
+# that does not exist never goes Ready, and function-auto-ready then holds this XR at
+# "Unready resources: app-usage" forever, so there is no default kind:
+#   - resolved: $appKind is the kind that exists and the Usage renders;
+#   - not resolved, but a Usage was composed earlier: the Usage is kept exactly as observed (kind and
+#     group read back from it), so a transient empty lookup never drops the app's protection;
+#   - not resolved, nothing observed: no Usage, and status/status.yaml (which repeats this lookup)
+#     reports AppResolved: False with reason AppNotFound.
 #
-# Five separate ExtraResources requirements, not one - Crossplane requirements are
-# typed per GVK, no "try kind A, fall back to kind B, ..." primitive exists.
-#
-# No default kind any more (2026-10-08, review finding C6). The old "default to
-# NodeJSApplication if none resolve" fallback turned a misspelled or not-yet-created
-# appName into a Usage pointing at a resource that does not exist - the same silent
-# "Unready resources: app-usage" dead end the hardcoded kind had, now just for the
-# typo case, with no hint anywhere about the real cause. Now:
-#   - resolved: $appKind is the kind that exists, $appFound is true, the Usage renders.
-#   - not resolved, but a Usage was composed on an earlier pass: the Usage is kept
-#     exactly as observed (kind and group read back from it). A transient empty lookup
-#     - the same class of flap that once deleted real files behind the $clusterOk gate -
-#     must never drop the parent app's deletion protection.
-#   - not resolved, nothing observed: no Usage at all, and the status step (status/
-#     status.yaml, which repeats this lookup) reports AppResolved: False with the reason
-#     AppNotFound, naming the namespace and the five kinds it looked for.
-# Deletion protection is therefore only ever "missing" for an env whose app has never
-# existed, which is exactly the case where there is nothing to protect.
-#
-# $appName/$xrNamespace redeclared locally rather than reused from 00-cluster-gate.yaml
-# - matches this catalog's existing per-file redeclaration convention (see
-# compositions/secretstore's own templates, each independently redeclaring $spec/
-# $appName), and keeps this file's own alphabetical position (globbed before
-# app-usage.yaml, which is all that actually matters) independent of
-# 00-cluster-gate.yaml's.
-#
-# Phase C: the old catalog.idp.io group is retired, so only catalog.hangar.io is looked up.
-# $appGroup is still threaded into app-usage.yaml's of.apiVersion, and for a kept Usage it
-# comes from the observed object, so a Usage created under an older group keeps matching.
+# $appGroup is threaded into the Usage's of.apiVersion; for a kept Usage it comes from the observed
+# object.
 <<- $spec := .observed.composite.resource.spec >>
 <<- $appName := $spec.appName >>
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>

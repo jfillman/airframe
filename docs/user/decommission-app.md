@@ -5,24 +5,26 @@ app's onboarding files from git and letting ArgoCD prune, then a few manual clea
 for the things the platform deliberately (or accidentally) leaves behind.
 
 > **Status: proven once, live, on `boarding-api` (2026-09-24), a Go app with one upper
-> env (prod staging) and one dev env.** The steps below are what actually
-> happened, in order. Other stacks (Node, Spring Boot, Python) use the same
-> mechanism but are untested for decommissioning.
+> env (prod staging) and one dev env.** The steps below are what happened, in order,
+> except that the GitHub repos were then deleted with the XR; they are kept now. Other
+> stacks (Node, Spring Boot, Python) use the same mechanism but are untested for
+> decommissioning.
 
-## Read this first: what gets destroyed
+## Read this first: what gets destroyed and what stays
 
-Deleting the application XR (`GoApplication`, `NodeJSApplication`, ...) deletes, for real:
+Deleting the application XR (`GoApplication`, `NodeJSApplication`, ...) does this:
 
 | Thing | Fate | Why |
 |---|---|---|
-| GitHub **source repo** `<app>` | **Deleted, irreversible** | `Repository` MR has `managementPolicies: [*]` |
-| GitHub **gitops repo** `gitops-<app>` | **Deleted, irreversible** | same |
-| Infisical identities, k8s Objects, RepositoryFiles in the source/gitops repos | Deleted | default/`Delete` policies |
+| GitHub **source repo** `<app>` | **Kept** | `Repository` has no `Delete` in `managementPolicies`; delete it by hand |
+| GitHub **gitops repo** `gitops-<app>` | **Kept** | same |
+| Files in the source/gitops repos (starter files, `cicd.yaml`, READMEs) | **Kept** | scaffold files have no `Delete` policy |
+| Infisical identities, k8s Objects | Deleted | default/`Delete` policies |
 | Infisical **Project** (`<app>-<cluster>`) | **Kept** (Delete-protected) | `managementPolicies` has no `Delete`; delete by hand |
 | Files the composition wrote into the **tenants repos** (`identity.yaml`, `xr-requests/secretstore*.yaml`) | **Kept** | RepositoryFiles without `Delete`; delete by hand |
 
-The GitHub deletion needs a PAT with `delete_repo`, otherwise the repo MR sticks in
-`Terminating`. Issues, PRs and Actions history vanish with the repo; back up anything
+Deleting the repos is a separate, manual step (`gh repo delete`, which needs the
+`delete_repo` scope). Issues, PRs and Actions history vanish with a repo; back up anything
 you need first. Before starting, `git pull` your local checkout so it isn't behind.
 
 Verify the policies live before you start, they are the source of truth, not this table:
@@ -59,15 +61,16 @@ only `kube-root-ca.crt` should exist).
 ### 3. Remove the application XR (**point of no return**)
 
 In `gitops-cluster-<dev>-tenants`, `git rm -r tenants/<app>` (app XR, `secretstore.yaml`,
-`identity.yaml`). Within ~100 s the XR, all managed resources and both GitHub repos are
-gone (confirm with `gh api repos/<owner>/<app>` → 404). Then the dev-side ArgoCD
-Applications go, again subject to the ordering bug.
+`identity.yaml`). Within ~100 s the XR and its managed resources are gone; both GitHub
+repos stay. Then the dev-side ArgoCD Applications go, again subject to the ordering bug.
 
 ### 4. Manual cleanup
 
 - **`app-<app>-cicd` namespace** on the dev cluster survives, holding the per-app
   `registry-credentials`, `<app>-pr-generator-token` and `glidepath-backstage-notify`
   Secrets. Delete the namespace.
+- **GitHub repos** `<app>` and `gitops-<app>`: delete them by hand if they should go
+  (`gh repo delete <owner>/<app>`), after backing up anything you need.
 - **Infisical project(s)** `<app>-<dev>`, `<app>-<upper>`: delete in the Infisical UI.
   The provider identity is not always a member, so its API view can't confirm deletion
   (a 404 is ambiguous: gone vs. not visible).
@@ -107,8 +110,5 @@ project-scoped ordering, or making the Application not depend on a pruned projec
 
 - Decommissioning an app with a live prod env (this trial's env was staging only, never
   deployed). Expect real workload teardown and possibly the `Usage` deadlock.
-- Making the source-repo deletion opt-in (e.g. a `retainRepositories` field). Today the
-  only way to keep the source repo is to patch its `managementPolicies` live before
-  step 3, which is untested against the composition re-reconciling it.
 - Automating any of this (a Backstage "decommission" action would need the same
   authorization care as Tower's other write actions).

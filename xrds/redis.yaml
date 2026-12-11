@@ -1,25 +1,12 @@
-# First real Component XRD - Item 7's Sequencing step 3
-# (service-catalog-design.md), "ship redis first (Dedicated only,
-# provider-helm) - lowest risk, proves the wrapped-chart pattern end to end".
-# Attached-tier, per the Framework table - a `components:` entry in some env's
-# `values.yaml`, rendered by `airframe-application`'s existing generic
-# `templates/attached/components.yaml` (already built, already has `redis: Redis`
-# in its componentKinds lookup - this XRD is the first thing that table has ever
-# pointed at something real). apiextensions.crossplane.io/v2, scope: Namespaced -
-# matches every other XRD in this catalog.
+# Redis: a cache or shared-counter store dedicated to one application environment. Requested as a
+# `components:` entry (`type: redis`) in an environment's values file; airframe-application's
+# templates/attached/components.yaml renders the XR into the app's namespace.
 #
-# Dedicated mode only, per Item 7's own Round 2026-09-17 table ("Redis: N/A - a
-# dedicated-cache use case, not a multi-tenant-within-one-instance sharing
-# question the way Postgres/Mongo/RabbitMQ/OAuth are... Unchanged: provider-helm
-# Release, one per XR"). No `mode: create | attach` field - that distinction only
-# exists for services where "attach to an already-shared instance" is a real,
-# separate provisioning path; it isn't one here.
+# One Bitnami redis Helm release per XR (compositions/redis), standalone with auth on. There is no
+# attach mode: a cache is never shared between apps, so nothing here crosses a namespace.
 #
-# Schema deliberately small, matching Item 7's own example almost verbatim
-# ("a Redis XRD with a real schema (size: small|medium|large, persistence: bool)
-# gives a legible Backstage form and platform-controlled defaults") - the curated
-# fields exist so a developer never sees or sets raw Helm values, and Backstage's
-# eventual form only ever needs to render two fields for this component type.
+# The schema is two fields on purpose (size, persistence). Widen it rather than letting a raw chart
+# value through.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -35,7 +22,7 @@ spec:
     plural: redis
     singular: redis
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind; this picks it for an XR that names none.
   defaultCompositionRef:
     name: redis.catalog.hangar.io
   versions:

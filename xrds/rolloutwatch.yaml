@@ -1,29 +1,9 @@
-# AI-triage redesign (2026-08-18) - Attached-tier XRD, same shape/conventions as
-# slos.catalog.hangar.io (see that XRD's own header). Wraps function-rollout-watcher
-# (extracted from the ai-rollout prototype - see that function's own README for the
-# HolmesGPT redesign history).
-#
-# apiextensions.crossplane.io/v2, Namespaced, same as every other Attached-tier XRD -
-# this catalog's general "real namespaced-XR support" reasoning applies identically
-# here, not repeated per-XRD.
-#
-# airframe-application's own chart renders exactly one of these per release, unconditionally
-# whenever rollout: is set (same treatment as ServiceMonitor - see
-# charts/airframe-application/templates/attached/rolloutwatch.yaml), metadata.name equal to
-# .Values.appName - the SAME name the chart's own Rollout gets (workload/rollout.yaml),
-# in the SAME namespace. That's deliberate, not incidental: function-rollout-watcher's
-# Composition never gets told a separate "which Rollout" identity - it derives the
-# Rollout it should watch (extra-resources match_name) from THIS XR's own
-# metadata.name/metadata.namespace being identical to the Rollout's.
-#
-# Deployed per cluster (Attached-tier locality - idp/docs/service-catalog-design.md §0),
-# same as SLO - Crossplane must be running on whichever cluster actually hosts the
-# Rollout this watches, since extra-resources lookups never cross clusters. Unlike SLO,
-# this has no ApplicationEnvironment dependency beyond environmentRef being
-# labeling/audit only (same convention every Attached-tier XRD already uses) - the
-# Composition derives GitOps/source repo coordinates deterministically from
-# spec.appName/cluster/env instead (see function-rollout-watcher's own fn.py header for
-# why a live cross-cluster NodeJSApplication lookup can't work here).
+# RolloutWatch: watches one app environment's Argo Rollout and dispatches an AI-triage diagnosis when it
+# degrades. The airframe-application chart renders exactly one per Rollout, with the same name and namespace
+# as the Rollout (templates/attached/rolloutwatch.yaml); function-rollout-watcher finds the Rollout by that
+# name, so the XR carries no separate reference to it. It runs on the cluster that hosts the Rollout, because
+# required-resource lookups never cross clusters, and it derives the GitOps and source repo coordinates from
+# spec.appName, cluster and env instead of looking anything up.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -39,7 +19,7 @@ spec:
     plural: rolloutwatches
     singular: rolloutwatch
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: rolloutwatches.catalog.hangar.io
   versions:

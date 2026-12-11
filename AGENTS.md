@@ -10,7 +10,7 @@ Helm chart. This file says what is true **today**; items marked *(planned)* do n
 3. `charts/airframe-application/values.schema.json`: the single source of truth for every chart field, its type, default and description. `values.yaml` is GENERATED from it - never hand-edit `values.yaml`; edit the schema and run `python3 tools/gen_airframe_schema.py --write-values`. CI runs the same generator with `--check` and fails if `values.yaml` would change.
 4. `xrds/*.yaml`: the XRDs (bootstrap tier, environments, components) with their schemas, each carrying a `hangar.io/agent-summary` annotation. Every XRD has an `xrds/<kind>.meta.yaml` sidecar (format in `tools/sidecars.py`): its outputs (Secret/ConfigMap names and keys, or literals), where each named object comes from (`sources`: composed, operator-created, connection secret, function), its custom conditions' closed reason sets, and executable `verify` steps. They are sidecars because a CRD's structural schema rejects x- extension keys on the XRD itself. Components' outputs feed `fromComponent`; `tools/test_sidecars.py` holds every sidecar against its composition's renders.
 5. `docs/user/`: the Skyport quickstarts, worked end to end.
-6. `tools/airframe-validate` (schema + discriminated `components[]` union + `tools/deadend_rules.py`'s convention and policy rules, in one pass; `--format json` for tooling). *(planned)* `airframe.plan`, `airframe.explain`.
+6. `tools/airframe-validate` (schema + discriminated `components[]` union + `tools/deadend_rules.py`'s convention and policy rules, in one pass; `--format json` for tooling). Autopilot's `airframe.*` tools (capabilities, validate, explain, plan, verify) are built on this contract and this validator; they live in the autopilot repo.
 
 ## The model at a glance
 - **Bootstrap tier** (`NodeJSApplication`, `PythonApplication`, `SpringBootApplication`, `GoApplication`, `InfraService`): creates repos and onboarding. Not a Deployment. The four app stacks take `deployTarget: kubernetes | aws-ecs`; with `aws-ecs` they compose an `AwsEcsTarget` for their dev environment.
@@ -26,6 +26,8 @@ Helm chart. This file says what is true **today**; items marked *(planned)* do n
   (docs/user/cloud-dependencies.md). Each writes ConfigMap `<name>-connection` and, where there is a secret, the
   provider writes Secret `<name>-credentials`; `DependencyReady` has a closed reason set. On AWS, `consumers[]` grants
   AwsLambdaTargets IAM access (and a queue trigger). AWS is live-verified (2026-10-24); Azure is render-tested only.
+- **AgentRepository** (Autopilot, bootstrap tier): a team's repo of prompt-only agent definitions (`agents/<name>.yaml`), registered with Glidepath for its PR checks and the agent release. It builds and deploys nothing.
+- **Agent** (Autopilot): pins one commit of an agent definition in the app's own repository as the live definition Clearance loads. Composes nothing; reports `AgentPinned`.
 - **AgentRun** (Autopilot): one sandboxed agent run, created by Clearance through the Kubernetes API in `autopilot-runs`, never from git. Composes provider-kubernetes Objects and an agent-sandbox `Sandbox` whose `shutdownTime` is the hard deadline (docs/admin/agentrun.md). Not installed on any cluster yet; never create one outside a copy-test.
 - **Ground** environment: `glidepath/envs/<env>.yaml` in the app repo, dev cluster only.
 - **Flight** environment: an `ApplicationEnvironment` XR, rendering `gitops-<app>/<cluster>/<env>/values.yaml`.

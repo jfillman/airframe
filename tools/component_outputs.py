@@ -1,4 +1,4 @@
-"""AF-3: the component outputs contract (the sidecar format itself is documented in tools/sidecars.py).
+"""The component outputs contract (the sidecar format itself is documented in tools/sidecars.py).
 
 Each component type with a real XRD documents what it produces in a sidecar meta file,
 `xrds/<kind-lowercase-plural-or-singular-matching-the-xrd-file>.meta.yaml` (matches the XRD file's own

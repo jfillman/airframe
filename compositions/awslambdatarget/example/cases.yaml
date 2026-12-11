@@ -2,7 +2,7 @@
 # (extra) and observed fixtures and is compared with example/expected/<name>.yaml; `expect` adds
 # readable assertions. Regenerate expectations with `tools/test_compositions.py --update <composition>`.
 # Every case but no-web-identity and registry-unreadable-keeps-everything reads cluster-registry-with-aws.yaml: there is
-# no access-key mode (v0.3.147), so a target only does something on a cluster with web identity.
+# no access-key mode, so a target only does something on a cluster with web identity.
 cases:
 - name: fresh
   xr: xr-defaults.yaml

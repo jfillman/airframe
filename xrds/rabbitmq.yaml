@@ -1,6 +1,6 @@
-# Attached-tier Component XRD: RabbitMQ (service-catalog-design.md, Round 2026-09-25).
-# A `components:` entry (`type: rabbitmq`) in an environment's values.yaml, rendered by
-# airframe-application's generic templates/attached/components.yaml.
+# RabbitMQ: a shared broker (mode: broker) or an app's scoped user on one (mode: attach). Requested as a
+# `components:` entry (`type: rabbitmq`) in an environment's values file; airframe-application's
+# templates/attached/components.yaml renders the XR.
 #
 # Two modes, because a broker is SHARED (unlike PostgreSQL/Redis, which are dedicated per
 # app-env): flight-api publishes and boarding-api / baggage-api consume, so they must sit on
@@ -14,12 +14,12 @@
 #   attach  a User + Permission in the CONSUMER's own namespace that reference the broker
 #           across namespaces. The operator writes the credentials to a Secret
 #           `<xr-name>-user-credentials` (keys username, password) in that namespace, so an
-#           app reads them with `env` `valueFrom` - no copy through Infisical. A ConfigMap
+#           app reads them with env[].fromComponent - no copy through Infisical. A ConfigMap
 #           `<xr-name>-connection` carries host, port and vhost.
 #
 # Permissions are generated from names, never written as raw regexes (least privilege by
 # construction). Binding a queue to an exchange needs `write` on the queue and `read` on the
-# exchange, and declaring an exchange needs `configure` on it; tested live:
+# exchange, and declaring an exchange needs `configure` on it:
 #   queuePrefix "boarding"  -> configure/write/read on queues named boarding.*
 #   publish: [flights.events] -> configure + write on that exchange
 #   consume: [flights.events] -> read on that exchange (to bind a queue to it)
@@ -41,7 +41,7 @@ spec:
     plural: rabbitmqs
     singular: rabbitmq
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind; this picks it for an XR that names none.
   defaultCompositionRef:
     name: rabbitmq.catalog.hangar.io
   versions:
@@ -161,14 +161,8 @@ spec:
                     pattern: '^[a-zA-Z0-9._-]+$'
                     description: An exchange name, e.g. flights.events.
               x-kubernetes-validations:
-                # Verified against the real Composition (compositions/rabbitmq/composition.yaml):
-                # mode: attach's User/Permission/ConfigMap all read spec.brokerRef.name/.namespace
-                # and spec.vhost directly, with no template-side guard the way queuePrefix/publish/
-                # consume already have (`if $spec.queuePrefix`) - an attach XR missing either field
-                # today renders a User pointing at an empty rabbitmqClusterReference and a
-                # Permission/ConfigMap with an empty vhost, not a loud failure. Same discriminated-
-                # union pattern this catalog's only prior CEL rule (xrds/slo.yaml) already
-                # established for its own type field.
+                # attach.yaml reads brokerRef and vhost without a guard, so an attach XR missing either
+                # would render a User with an empty cluster reference and an empty vhost. Reject it here.
                 - rule: "self.mode != 'attach' || has(self.brokerRef)"
                   message: "brokerRef is required when mode == attach"
                 - rule: "self.mode != 'attach' || has(self.vhost)"

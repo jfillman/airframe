@@ -1,4 +1,4 @@
-# Executable walkthroughs (AF-7a)
+# Executable walkthroughs
 
 A walkthrough is the prose quickstart's checkable skeleton: the same sections, but each one
 reduced to a `verify` command whose exit code says whether that section's claim is still true

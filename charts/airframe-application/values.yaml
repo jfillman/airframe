@@ -79,8 +79,7 @@ releaseTracking: null
 # Kubernetes ServiceAccount for every workload this chart renders.
 serviceAccount: {annotations: {}, create: true, imagePullSecrets: [], name: '', projectedTokens: []}
 
-# Unused since the release-tracking hook Jobs and their relay-token ExternalSecret were removed
-# (glidepath ADR-0021 phase 3b); kept so existing env files that set it still validate.
+# Unused; kept so existing env files that set it still validate.
 platformSecretStore: {kind: ClusterSecretStore, name: platform-secret-store}
 
 # The Argo Rollout workload. Use rollout.enabled: false for an environment with no long-running

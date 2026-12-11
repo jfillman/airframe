@@ -1,4 +1,4 @@
-"""CON-1: the catalog of every rule id `tools/airframe-validate` can emit, with a title and a description.
+"""The catalog of every rule id `tools/airframe-validate` can emit, with a title and a description.
 
 Published in contract/airframe-contract.json under the optional `rules` key (tools/contract.py). The ids
 themselves are emitted by tools/airframe-validate and tools/deadend_rules.py; tools/test_rule_catalog.py

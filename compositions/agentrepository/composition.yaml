@@ -3,15 +3,13 @@
 # templates/cicd-onboarding-status/*.yaml instead, then run ./build-composition.sh to
 # regenerate this file.
 #
-# Two function-go-templating steps, not one (compositions/nodejsapplication's own
-# pattern, copied here): render-agentrepo-resources composes the real provider-github
-# managed resources plus the composed TektonCICD child, cicd-onboarding-status
-# patches the XR's own status afterward to proxy DevClusterReady/CicdOnboarded from
-# that child. Both share the ONE already-installed function-go-templating Function
-# via source: Inline - registering a second Function package pointing at the same
-# reference corrupted Crossplane's shared dependency-lock graph cluster-wide, a real
-# bug hit live building the SLO Composition (see compositions/slo/build-composition.sh's
-# own header) - never repeat that here.
+# Two function-go-templating steps, the application compositions' pattern:
+# render-agentrepo-resources composes the GitHub repository, its create-once scaffold
+# and the TektonCICD child; cicd-onboarding-status then copies DevClusterReady and
+# CicdOnboarded from that child onto the XR. Both use the one installed
+# function-go-templating Function with source: Inline. Never register a second
+# Function package for the same image: it corrupts Crossplane's dependency-lock graph
+# for every Function on the cluster (compositions/slo/composition.yaml's header).
 #
 # Delimiters: << >> instead of Go's default {{ }}, matching every other Composition
 # in this catalog.
@@ -34,13 +32,10 @@ spec:
         source: Inline
         inline:
           template: |
-            # Real Crossplane extra-resources lookup against the cluster registry
-            # (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-            # moved verbatim (mechanism unchanged) from nodejsapplication's own
-            # 00-devcluster-gate.yaml. See that file's own comments for the full "why" behind
-            # each piece ($tenantsRepo as registry data not a hardcoded literal, the
-            # single-YAML-document structure, etc.) - not re-explained here since the mechanism
-            # is identical, just reused for a different XRD.
+            # The dev-cluster gate: an extra-resources lookup of spec.devCluster in the cluster registry (charts/cluster-registry),
+            # admitting only a record of type dev with cicdReady "true". The body is a copy of
+            # compositions/_shared/render-github-resources/00-devcluster-gate.yaml, whose header explains each piece; keep the
+            # two in step.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $devCluster := $spec.devCluster >>
@@ -86,18 +81,16 @@ spec:
             # every create-once RepositoryFile (managementPolicies without "Update") this XR has already seen
             # reach Ready. zz-scaffold-ledger.yaml (same directory) writes it; a create-once document wraps itself
             # in `if not (has "<its name>" $scaffoldDone)` so it stops being composed once it is in the ledger,
-            # and Crossplane then deletes the managed resource - with no "Delete" policy the GitHub file stays.
-            # "Scaffold once, reconcile never": the file is real developer source after that first write, so
-            # there is nothing for the provider to observe every poll, and a later composition change to the
-            # template (or to the resource's identity fields) cannot touch an already-scaffolded repo.
+            # and Crossplane then deletes the managed resource. With no "Delete" policy the GitHub file stays.
+            # "Scaffold once, reconcile never": after that first write the file is developer source, the provider
+            # has nothing to poll, and a later change to the template cannot touch an already-scaffolded repo.
             #
-            # Why a ledger and not "compose until observed Ready, then stop": that was tried (2026-09-23 canary)
-            # and loops - stop composing, Crossplane deletes the MR, the next reconcile observes nothing and
-            # cannot tell "already scaffolded" from "brand new", so it creates again. The ledger is the durable
-            # memory. It lives in XR status (declared in the XRD, so the API server keeps it), is re-emitted on
-            # every reconcile as (observed ledger) UNION (create-once files observed Ready now), and a file is
-            # only dropped from the render on the reconcile AFTER it entered the ledger - so the ledger write
-            # always lands before the managed resource goes away.
+            # Why a ledger and not "compose until observed Ready, then stop": a resource that is no longer
+            # rendered is deleted, and the next reconcile cannot tell "already scaffolded" from "brand new", so it
+            # creates it again, in a loop. The ledger is the durable memory. It lives in XR status (declared in the
+            # XRD, so the API server keeps it), is re-emitted on every reconcile as (observed ledger) UNION
+            # (create-once files observed Ready now), and a file leaves the render only on the reconcile AFTER it
+            # entered the ledger, so the ledger write always lands before the managed resource goes away.
             #
             # XR recreate or cluster rebuild (XR status lost): the ledger is empty, so every scaffold file is
             # composed again. Two settings on every create-once document make that write-free:
@@ -106,15 +99,10 @@ spec:
             #   - overwriteOnCreate: false, so if Create is ever reached against an existing file (no
             #     external-name, or a misread observe) terraform-provider-github refuses ("refusing to
             #     overwrite existing file") and the MR stays Ready: False instead of committing the template.
-            # The adopted file is Ready, enters the ledger, and retires again two reconciles later. Verified on
-            # kiac-dev 2026-10-17 with provider-upjet-github v0.20.0-2.g7530c3d: pinned + false adopted an
-            # existing cicd.yaml (Ready, blob SHA unchanged); unpinned + false failed with the refusal, no commit.
-            # Before 2026-10-17 the gitops README, infraservice cicd.yaml stub, app cicd.yaml and AppEnv
-            # values.yaml still had overwriteOnCreate: true (and the first two no external-name): moving the
-            # skyport-auth/broker InfraServices to new namespaces rewrote cicd.yaml and README.md in both
-            # gitops-infra-skyport-* repos (78419e9, 67e02a8). Do not reintroduce true on a create-once file.
+            # The adopted file is Ready, enters the ledger, and retires again two reconciles later.
+            # tools/test_compositions.py fails any rendered create-once RepositoryFile without both settings.
             # Cost: a repo created with autoInit already has GitHub's README.md, so README scaffolds adopt that
-            # stub on a brand-new repo and their template content is never committed.
+            # stub on a brand-new repo and their template content is never committed (known-gaps #7).
             <<- $scaffoldDone := dig "status" "scaffold" "done" list .observed.composite.resource >>
             <<- if not $scaffoldDone >><<- $scaffoldDone = list >><<- end >>
             ---
@@ -155,7 +143,7 @@ spec:
                 <<setResourceNameAnnotation "readme">>
                 crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "readme" | default dict) | default (printf "%s:README.md:" $xrName)>>"
             spec:
-              # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+              # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
               # deletes it from GitHub.
               managementPolicies: ["Create", "Observe", "LateInitialize"]
               providerConfigRef:
@@ -193,7 +181,7 @@ spec:
                 <<setResourceNameAnnotation "agents-readme">>
                 crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "agents-readme" | default dict) | default (printf "%s:agents/README.md:" $xrName)>>"
             spec:
-              # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+              # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
               # deletes it from GitHub.
               managementPolicies: ["Create", "Observe", "LateInitialize"]
               providerConfigRef:
@@ -219,7 +207,7 @@ spec:
                 <<setResourceNameAnnotation "preflight-readme">>
                 crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "preflight-readme" | default dict) | default (printf "%s:preflight/cases/README.md:" $xrName)>>"
             spec:
-              # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+              # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
               # deletes it from GitHub.
               managementPolicies: ["Create", "Observe", "LateInitialize"]
               providerConfigRef:
@@ -245,7 +233,7 @@ spec:
                 <<setResourceNameAnnotation "cicd-yaml">>
                 crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "cicd-yaml" | default dict) | default (printf "%s:cicd.yaml:" $xrName)>>"
             spec:
-              # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+              # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
               # deletes it from GitHub.
               managementPolicies: ["Create", "Observe", "LateInitialize"]
               providerConfigRef:
@@ -338,14 +326,10 @@ spec:
         source: Inline
         inline:
           template: |
-            # Proxies DevClusterReady/CicdOnboarded straight from the composed TektonCICD
-            # child's own status.conditions onto this XR's status - identical mechanism to
-            # nodejsapplication's own copy of this file (see that file's own header for the
-            # full explanation). "CicdOnboarded" is a slightly misleading name for an infra
-            # service with no CI/CD pipeline, but it's the same real underlying signal (has
-            # tenants/<name>/identity.yaml been committed and picked up) every other
-            # Bootstrap-tier XRD already exposes under this name - kept as-is rather than
-            # inventing an infra-specific condition name for the same fact.
+            # Copies DevClusterReady and CicdOnboarded from the composed TektonCICD child's own status.conditions onto this XR.
+            # CicdOnboarded means the tenants repo carries tenants/<name>/identity.yaml, so Glidepath runs this repo's checks.
+            # A cut-down copy of compositions/_shared/cicd-onboarding-status/status.yaml without the cloud-target condition,
+            # which an AgentRepository never has.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $allObserved := .observed.resources | default dict >>
             <<- $childRes := index $allObserved "tektoncicd" | default dict >>

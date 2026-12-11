@@ -1,7 +1,7 @@
 # airframe
 
-Airframe is Hangar's service catalog: Crossplane XRDs (twenty kinds in `catalog.hangar.io`), their compositions,
-two custom composition functions and the `airframe-application` Helm chart every app environment installs.
+Airframe is Hangar's service catalog: Crossplane XRDs (twenty-six kinds in `catalog.hangar.io`), their compositions,
+three custom composition functions and the `airframe-application` Helm chart every app environment installs.
 
 Hangar is an internal developer platform: a Crossplane control plane, Argo CD/GitOps delivery, a Backstage portal
 (the Tower plugin plus the backstage app), the Glidepath CI/CD engine, Apron (installs it onto clusters), Airframe

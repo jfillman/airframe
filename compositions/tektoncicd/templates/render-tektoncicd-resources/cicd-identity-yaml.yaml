@@ -1,47 +1,12 @@
-# Commits tenants/<app-name>/identity.yaml into this app's devCluster's own tenants
-# repo. Moved verbatim (mechanism unchanged) from nodejsapplication's own
-# cicd-identity-yaml.yaml - see that file's own git history for the full design
-# history (why identity.yaml absorbed app.yaml, why no .git suffix, why
-# $tenantsRepo is registry data not a hardcoded literal). Read by TWO
-# independent ApplicationSets: platform-cicd's own tenant-onboarding
-# ApplicationSet (stands up this app's real CICD pipeline) and idp's own
-# tenant-appprojects ApplicationSet (builds this app's AppProject).
+# Commits tenants/<app>/identity.yaml to the dev cluster's tenants repo. Glidepath's tenant-onboarding
+# ApplicationSet reads it to create <app>-cicd: the CI namespace, the Pipelines-as-Code Repository and RBAC.
+# Glidepath requires every scalar field to be present, so gitopsRepoUrl renders "" when the app has none.
+# Only rendered once the gate passed. catalogNamespace is fixed: nothing needs it to vary.
 #
-# gitopsRepoUrl/appRepoUrl now come from spec (computed by the parent XR the
-# same way its own gitops-repo.yaml/src-repo.yaml templates do), not
-# recomputed here - this XRD stays agnostic to repo-naming convention.
-# githubOwner is $scmOwner, the dev cluster's registry record's scmOwner (the fleet's
-# scm.owner, read in 00-devcluster-gate.yaml; this file only renders once that record
-# passed the gate) - a fleet-wide setting, not a per-app field, same reasoning
-# xrds/tektoncicd.yaml's own header gives for not exposing it as a spec field.
-#
-# $spec.type/$spec.registerPipelinesAsCode (2026-09-18, InfraService's own build -
-# service-catalog-design.md Item 7) - real XR spec fields now, both schema-defaulted
-# to today's exact hardcoded behavior ("app"/true) so every existing caller
-# (NodeJSApplication/SpringBootApplication/GoApplication/PythonApplication) is
-# byte-for-byte unaffected. catalogNamespace: platform-catalog stays a fixed
-# literal - unlike type, nothing yet needs it to vary (platform-cicd/docs/
-# onboarding.md step 3).
-#
-# managementPolicies excluding "Delete" (matches applicationenvironment's own
-# cluster-identity-yaml.yaml precedent) - this resource takes over an
-# already-existing external file on the devCluster migration's second landing;
-# nothing here should ever delete tenants/<app>/identity.yaml on GitHub.
-#
-# crossplane.io/external-name added, format "<repo>:<file>:" - same cluster-rebuild fix
-# as applicationenvironment's own cluster-identity-yaml.yaml (identical resource shape,
-# same reasoning: avoids an unnecessary re-Create/re-commit of this self-healing,
-# platform-owned file every rebuild).
-#
-# That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-# "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML (a plain scalar
-# can't end a line on ":", the decoder reads it as opening a nested mapping). Real live
-# bug, same class as springbootapplication/nodejsapplication/goapplication/
-# pythonapplication/applicationenvironment's own copies of this pattern (see
-# springbootapplication's src-repo.yaml for the full writeup) - missed in that pass
-# because this composition's render step is named render-tektoncicd-resources, not
-# render-github-resources, so the grep sweep that found the others didn't match this
-# directory. Every TektonCICD XR on kiac-dev was Synced: False from this.
+# The file is the composition's alone: no Delete (removing the XR leaves the file on GitHub) and Update
+# rewrites any hand edit, which is why extraGitopsRepos is an XR field. The external-name is the
+# provider's import id "<repo>:<file>:", taken from the observed object once it exists so the template and
+# the provider never fight over it; it must stay quoted, because a plain scalar can't end in ":".
 <<- if $clusterOk >>
 apiVersion: repo.github.m.upbound.io/v1alpha1
 kind: RepositoryFile

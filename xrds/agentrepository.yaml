@@ -29,7 +29,7 @@ spec:
     plural: agentrepositories
     singular: agentrepository
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # A deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: agentrepositories.catalog.hangar.io
   versions:
@@ -97,13 +97,13 @@ spec:
                 description:
                   type: string
                   description: >-
-                    Free-text description - used as the gitops-infra-<name> repo's
-                    GitHub description. Optional; omitted renders a generic
+                    Free-text description, used as the <name> repo's GitHub
+                    description. Optional; omitted renders a generic
                     placeholder instead.
                   minLength: 1
                 visibility:
                   type: string
-                  description: GitHub visibility for the gitops-infra-<name> repo.
+                  description: GitHub visibility for the <name> repo.
                   enum: [private, public]
                   default: private
               required: ["devCluster"]

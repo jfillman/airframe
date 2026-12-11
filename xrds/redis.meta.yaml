@@ -1,8 +1,6 @@
-# Sidecar meta for the Redis component (AF-3). Verified against compositions/redis/templates/release.yaml,
-# not illustrative: outputs below are exactly what that Composition's connectionDetails/
-# writeConnectionSecretToRef actually produce. A Kubernetes CRD's structural schema rejects unknown `x-`
-# keys, so this vocabulary lives beside the XRD instead, keyed by output name; tools/component_outputs.py
-# reads every `xrds/*.meta.yaml` and the chart's `fromComponent` feature resolves against it.
+# Sidecar for Redis: outputs, conditions, verify steps and agent notes (format in tools/sidecars.py).
+# Outputs match compositions/redis/templates/release.yaml's connectionDetails; tools/component_outputs.py
+# turns them into the chart's files/component-outputs.yaml, which env[].fromComponent resolves against.
 kind: Redis
 role: component
 summary: A Redis cache or shared-counter store, dedicated to one application environment.
@@ -40,7 +38,7 @@ sources:
     from: {kind: Release, name: "{name}", field: spec.forProvider.values.fullnameOverride, equals: "{name}"}
     note: The Bitnami chart names the master Service <fullname>-master; the composition sets fullnameOverride to the XR name.
 conditions:
-  # AF-6a: a custom ComponentReady condition, in addition to Crossplane's own generic Ready/Synced -
+  # ComponentReady, beside Crossplane's own Ready and Synced -
   # see compositions/redis/templates/status.yaml. Closed set; each reason has a stable meaning an
   # agent can act on without reading the Composition.
   - type: ComponentReady

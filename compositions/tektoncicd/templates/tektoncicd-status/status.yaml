@@ -1,28 +1,7 @@
-# Surfaces CI/CD-onboarding status as custom conditions, not an override of the
-# standard Ready condition - moved verbatim (mechanism unchanged) from
-# nodejsapplication's own cicd-onboarding-status/status.yaml. Ready itself
-# stays real (whatever detect-ready, the pipeline step before this one,
-# computes from the actual provider-github managed resources):
-# function-go-templating's own docs explicitly reserve Ready/Healthy/Synced
-# and error if a Composition tries to set them directly via its
-# ClaimConditions mechanism.
-#
-# Invariant this step preserves (confirmed live before this extraction): when
-# $clusterOk is false, render-tektoncicd-resources renders nothing at all, so
-# detect-ready reports a vacuous Ready: True on THIS XR (nothing to wait on) -
-# DevClusterReady/CicdOnboarded below carry the real signal instead. Do not
-# add logic here that forces Ready: False on gate failure - that would couple
-# this XR's own Ready to devCluster readiness, which nothing upstream expects.
-#
-# target: CompositeAndClaim writes to this XR's own status.conditions even
-# though it's claimless (no claimNames on this XRD) - confirmed live, this is
-# exactly the mechanism nodejsapplication's identical copy of this step
-# already depends on today.
-#
-# DevClusterReady: redeclares the SAME ExtraResources requirement
-# render-tektoncicd-resources/00-devcluster-gate.yaml already declares in its
-# own, separate pipeline step - this step gets none of that step's variables
-# for free.
+# Reports DevClusterReady (from the registry lookup, repeated here because this is its own step) and
+# CicdOnboarded (the identity file's RepositoryFile is Ready) as custom conditions. Ready itself is left to
+# function-auto-ready, which runs before this step: when the gate fails nothing is composed, so this XR is
+# vacuously Ready and these two conditions carry the real state. Parents copy both onto their own status.
 <<- $xrName := .observed.composite.resource.spec.appName >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $devCluster := $spec.devCluster >>

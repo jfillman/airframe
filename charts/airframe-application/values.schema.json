@@ -229,7 +229,7 @@
     "platformSecretStore": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Unused since the release-tracking hook Jobs and their relay-token ExternalSecret were removed (glidepath ADR-0021 phase 3b); kept so existing env files that set it still validate.",
+      "description": "Unused; kept so existing env files that set it still validate.",
       "default": {
         "name": "platform-secret-store",
         "kind": "ClusterSecretStore"

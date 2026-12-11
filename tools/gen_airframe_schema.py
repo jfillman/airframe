@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AF-2 generator CLI.
+"""Chart schema generator CLI.
 
     tools/gen_airframe_schema.py --write-values   regenerate values.yaml from values.schema.json
     tools/gen_airframe_schema.py --check          exit 1 if values.yaml would change (CI)
@@ -27,7 +27,7 @@ def main():
         pct = 100 * described / total if total else 0
         print(f"{described}/{total} nodes described ({pct:.1f}%)")
         if a.check and pct < 95:
-            print("FAIL: below the 95% AF-2 gate")
+            print("FAIL: below the 95% description gate")
             return 1
 
     if a.write_values or a.check:

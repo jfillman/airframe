@@ -1,13 +1,9 @@
 name: function-dex-ci
 
-# function-dex has never had CI: every published tag up to and including v0.1.10
-# (ghcr.io/jfillman/function-dex) was built and pushed by hand, per the recipe that used
-# to live in functions/function-dex/README.md ("Build and push": Apple `container` +
-# skopeo + `crossplane xpkg build/push` on a laptop). That made each Dex fix wait on a
-# person with the right local toolchain, and nothing proved the pushed package matched
-# main.
+# Lint, unit tests, an amd64 + arm64 runtime build and a multi-platform xpkg push for
+# functions/function-dex (ghcr.io/<owner>/function-dex).
 #
-# This mirrors function-rollout-watcher-ci.yaml (same pinned actions, same amd64+arm64
+# It mirrors function-rollout-watcher-ci.yaml (same pinned actions, same amd64+arm64
 # matrix build, same multi-platform xpkg push under one tag, same push rule), repointed
 # at functions/function-dex. Every image is multi-arch: the Function package is
 # installed on arm64 and amd64 clusters alike.

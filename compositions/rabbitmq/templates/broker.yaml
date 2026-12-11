@@ -1,25 +1,24 @@
 # mode: broker - see xrds/rabbitmq.yaml's header. Renders the shared RabbitmqCluster, one
 # Vhost per entry in spec.vhosts, and a NetworkPolicy. Nothing renders in attach mode.
 #
-# The RabbitMQ image is pinned to 4.2.x, NOT 4.1: Cluster Operator 2.23.0's startup probe
-# calls /api/health/checks/reached-target-cluster-size, which 4.1.8 answers with 404, so the
-# pod never becomes ready (seen live). Pinned to a patch version so an operator upgrade
-# never changes the broker version under existing data. Multi-arch (amd64 + arm64).
+# The RabbitMQ image is pinned to 4.2.x, not 4.1: Cluster Operator 2.23.0's startup probe
+# calls /api/health/checks/reached-target-cluster-size, which 4.1 answers with 404, so the
+# pod never becomes ready. Pinned to a patch version so an operator upgrade never changes
+# the broker version under existing data. Multi-arch (amd64 + arm64).
 #
 # `rabbitmq.com/topology-allowed-namespaces` is what lets a User/Permission in ANOTHER
 # namespace reference this cluster; without it the Topology Operator refuses them with
-# "resource is not allowed to reference defined cluster reference" (seen live).
+# "resource is not allowed to reference defined cluster reference".
 #
 # The operator copies the CR's labels onto the StatefulSet, Services and Secrets, and the
 # override below adds them to the pod template, so `kubectl get all,secret -l
 # hangar.io/app=<app>` finds the broker.
 #
 # Never override app.kubernetes.io/part-of. The operator stamps part-of=rabbitmq on everything it
-# creates, and its informer cache only sees objects carrying that label. v0.3.159 set part-of to the
-# owning app on the StatefulSet and client Service: the operator lost sight of both, looped on
-# `services "<name>" already exists`, never set status.defaultUser, and every attached User stayed
-# FailedCreateOrUpdate (seen live on hangar-dev 2026-10-21). Group a broker by hangar.io/app, which
-# the CR labels and the pod-template override below already carry.
+# creates, and its informer cache only sees objects carrying that label. With part-of changed it loses
+# sight of its own StatefulSet and Service, loops on `services "<name>" already exists`, never sets
+# status.defaultUser, and every attached User stays FailedCreateOrUpdate. Group a broker by
+# hangar.io/app, which the CR labels and the pod-template override below already carry.
 <<- $xr := .observed.composite.resource >>
 <<- $spec := $xr.spec >>
 <<- if eq $spec.mode "broker" >>
@@ -51,8 +50,8 @@
 <<- /* Readiness (AllReplicasReady, no Ready condition on a RabbitmqCluster) is a CEL rule in
        compositions/_shared/readiness-context.yaml, read by the detect-ready step.
        No right-trim marker on this comment: a trim here eats the newline before apiVersion
-       and glues it onto the previous line (v0.3.128 shipped exactly that; the RabbitmqCluster
-       lost its apiVersion and the broker XR could not be composed). Go also wants the comment
+       and glues it onto the previous line, and the RabbitmqCluster renders with no apiVersion
+       (the render harness now rejects that). Go also wants the comment
        close to touch the delimiter when no trim marker follows, and the comment body must not
        contain the close sequence itself. */>>
 apiVersion: rabbitmq.com/v1beta1

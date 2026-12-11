@@ -1,7 +1,6 @@
-# Sidecar meta for the PostgreSQL component (AF-3). Verified against compositions/postgresql/templates/
-# cluster.yaml and xrds/postgresql.yaml's own header: CNPG's bootstrap.initdb creates the database and its
-# owning role together and writes the generated password into the `{name}-app` Secret it manages itself
-# (not rendered by this Composition - CNPG's own convention, documented and unchanged since).
+# Sidecar for PostgreSQL (format in tools/sidecars.py). Every output is a key of the `{name}-app` Secret
+# that CNPG's bootstrap.initdb writes (compositions/postgresql/templates/cluster.yaml); this composition
+# does not render it.
 kind: PostgreSQL
 role: component
 summary: A dedicated PostgreSQL database (CloudNativePG), one per application environment.
@@ -45,7 +44,7 @@ sources:
     from: {kind: Cluster, name: "{name}"}
     note: CloudNativePG creates <Cluster>-rw (primary), -ro and -r Services for every Cluster.
 conditions:
-  # AF-6a: a custom ComponentReady condition, in addition to Crossplane's own generic Ready/Synced -
+  # ComponentReady, beside Crossplane's own Ready and Synced -
   # see compositions/postgresql/templates/status.yaml. Closed set.
   - type: ComponentReady
     reasons:
@@ -58,7 +57,7 @@ conditions:
       - reason: PostgreSQLProvisioning
         status: "False"
         meaning: The Cluster has not been observed yet (just created).
-# Known failures (review C8). Crossplane applies every composed resource in one pass and returns on the first
+# Known failures. Crossplane applies every composed resource in one pass and returns on the first
 # apply error, before it writes the status the pipeline computed - so an operator outage cannot be reported
 # through ComponentReady (it keeps its last value). It lands in Synced=False's message instead, and these
 # patterns let airframe-verify (and any agent) name it instead of reading it as "the component is broken".

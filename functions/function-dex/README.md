@@ -1,6 +1,6 @@
 # function-dex
 
-Crossplane Composition Function (Python), SP-4 (M2). The sole pipeline step on the `Dex`
+Crossplane Composition Function (Python). The rendering step of the `Dex`
 XRD (`catalog.hangar.io`, see [`../../xrds/dex.yaml`](../../xrds/dex.yaml) /
 [`../../compositions/dex`](../../compositions/dex)):
 
@@ -20,8 +20,7 @@ enough. Dex has no such CRD to render for "register a client":
 - Its own internal storage CRDs (`oauth2clients.dex.coreos.com`) key the object's
   `metadata.name` on a nonstandard FNV-64 hash of the client ID (Go's `hash.Hash.Sum`
   semantics, not what it looks like at a glance) - verified against Dex's real source, not
-  assumed, and rejected as too fragile to build a catalog component on. See this project's
-  `project_sp4_oauth_dex_investigation.md` memory for the full writeup.
+  assumed, and rejected as too fragile to build a catalog component on.
 - A static-`staticClients`-config-plus-restart approach avoids that, but creates a real
   multi-writer problem: every attach XR would need to render into the *same* shared Dex
   ConfigMap, which Crossplane's per-XR composition model doesn't do cleanly.
@@ -38,9 +37,8 @@ A secret is generated only when the server has no client yet (the generate-once 
 Secret, is the source of truth. Three outcomes, all `ComponentReady=True/DexAttachReady`, told
 apart by the condition message: *created* (new client, new secret), *confirmed* (server and
 Secret agree) and *adopted* (they differed, the Secret now carries the server's value, plus a
-Warning event). Before v0.1.5 the function wrote whatever secret it had generated and reported
-Ready even on `already_exists`, so recreating an attach XR, or just deleting its Secret, left the
-app with credentials the server rejected while every condition said healthy.
+Warning event). Treating `already_exists` as success would leave an app whose Secret was deleted
+or recreated with credentials the server rejects, while every condition said healthy.
 
 Fail-closed cases keep the condition `False/DexAttachFailed` and, when a Secret was already
 observed, re-declare it byte-for-byte rather than letting Crossplane prune it: the admin API
@@ -53,20 +51,20 @@ registrations outlive their XRs on the server until cleaned up by hand.
 ## Testing philosophy
 
 `tests/test_fn.py` runs a real, in-process gRPC server implementing Dex's own `DexServicer`
-interface, rather than mocking `create_dex_client` - it exercises the real generated stub, the
-real proto wire format, and the real `grpc.aio` async path. This caught two real bugs before
-any cluster ever saw this code: `fnv1.Resource` (a real protobuf message: `.resource`,
-`.ready` as attributes) was being accessed with `[]` like a `Struct` (`.resource` is itself a
-`Struct` and supports `[]`, the outer `Resource` wrapper does not) - both `server_component_ready`
-and `reused_or_generated_secret` had this bug, both caught by tests that check the actual
-resulting behavior (readiness flips True, a secret is genuinely reused) rather than the call
-succeeding.
+interface, rather than mocking `create_dex_client`, so it exercises the generated stub, the proto
+wire format and the `grpc.aio` async path. The fake mirrors real Dex: `CreateClient` answers
+`already_exists` for a known id without touching the stored secret, and `GetClient` returns it.
+Tests assert behaviour (readiness flips True, a secret is reused or adopted, a Secret survives an
+outage) rather than that a call succeeded.
+
+Server mode is covered too: the placeholder connector, the pinned image and grant list, the pod
+running as 1001 with `fsGroup` so it can write a root-owned volume, `Recreate` for a ReadWriteOnce
+claim, and the check ride Object (`spec.checkRide`).
 
 ## Build and push
 
 CI publishes this package: `.github/workflows/function-dex-ci.yaml` at the repo root. Do not
-build or push it by hand. Every published tag up to v0.1.10 was a laptop build, which is
-the gap this workflow closes.
+build or push it by hand.
 
 - **Pull requests** touching `functions/function-dex/**` (or the workflow) run lint
   (`hatch fmt --linter --check`), the unit tests (`hatch test`), and a real linux/amd64 +

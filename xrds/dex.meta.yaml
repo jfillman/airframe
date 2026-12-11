@@ -1,7 +1,6 @@
-# Sidecar meta for the Dex component (SP-4), attach mode only - verified against
-# compositions/dex/templates/attach.yaml. Server mode has no consumer-facing outputs (it's the
-# shared infrastructure other apps attach to, not something an app's own env references via
-# fromComponent).
+# Sidecar for Dex (format in tools/sidecars.py). Outputs are attach mode's `{name}-oauth-credentials`
+# Secret, written by functions/function-dex. Server mode has none: it is the shared issuer apps attach
+# to, not something an app's env references with fromComponent.
 kind: Dex
 role: component
 summary: >-
@@ -39,7 +38,7 @@ sources:
     checkedBy: functions/function-dex/tests/test_fn.py::test_sidecar_secret_and_service_match_the_function
     when: {field: spec.mode, equals: server}
 conditions:
-  # AF-6a: a custom ComponentReady condition, in addition to Crossplane's own generic Ready/Synced -
+  # ComponentReady, beside Crossplane's own Ready and Synced -
   # see compositions/dex/templates/status.yaml. One reason set per mode; both live under the same
   # condition type since a real XR is always exactly one mode.
   - type: ComponentReady
@@ -81,6 +80,6 @@ agentNotes:
   - "Rendered by function-dex (Python, functions/function-dex), not go-templating. Build and push per its README; it has unit tests in CI."
   - "Server mode runs dex as its image's own user, 1001:1001, with fsGroup 1001 so it can create /var/dex/dex.db on a root-owned block volume (EBS), a read-only root filesystem and an emptyDir /tmp (docker-entrypoint renders the config there). Changing the dex image tag means rechecking DEX_UID/DEX_GID in fn.py against the image's /etc/passwd."
   - "Server mode is one replica (sqlite on a ReadWriteOnce volume is single-writer; the XRD has no replicas field) with strategy Recreate, so a rollout stops the old pod before the new one starts and has a short outage. The default RollingUpdate deadlocks on EBS: the new pod cannot attach the volume the old pod still holds (FailedAttachVolume)."
-  - "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure (review C1). It composes a Usage that blocks deleting the server while attachers exist."
+  - "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure. It composes a Usage that blocks deleting the server while attachers exist."
   - "Attach mode with spec.checkRide.namespace set (off by default) also composes a provider-kubernetes Object, {name}-check-ride-credentials, that keeps Secret dex-check-ride-credentials (keys DEX_TOKEN_URL, DEX_CLIENT_ID, DEX_CLIENT_SECRET) in that app CI namespace equal to {name}-oauth-credentials, for the check ride (docs/user/dex-check-ride-credentials.md). It is declared exactly when the credentials Secret is, and removed with the XR. The function publishes only to app-<app>-cicd with <app> from the platform-stamped hangar.io/app label (equality, never parsed from a namespace); anything else, or a second XR of the same app also setting checkRide (lowest namespace/name wins), publishes nothing and raises a Warning event."
 owner: human

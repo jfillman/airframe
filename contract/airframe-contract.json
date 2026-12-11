@@ -246,7 +246,7 @@
         "Rendered by function-dex (Python, functions/function-dex), not go-templating. Build and push per its README; it has unit tests in CI.",
         "Server mode runs dex as its image's own user, 1001:1001, with fsGroup 1001 so it can create /var/dex/dex.db on a root-owned block volume (EBS), a read-only root filesystem and an emptyDir /tmp (docker-entrypoint renders the config there). Changing the dex image tag means rechecking DEX_UID/DEX_GID in fn.py against the image's /etc/passwd.",
         "Server mode is one replica (sqlite on a ReadWriteOnce volume is single-writer; the XRD has no replicas field) with strategy Recreate, so a rollout stops the old pod before the new one starts and has a short outage. The default RollingUpdate deadlocks on EBS: the new pod cannot attach the volume the old pod still holds (FailedAttachVolume).",
-        "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure (review C1). It composes a Usage that blocks deleting the server while attachers exist.",
+        "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure. It composes a Usage that blocks deleting the server while attachers exist.",
         "Attach mode with spec.checkRide.namespace set (off by default) also composes a provider-kubernetes Object, {name}-check-ride-credentials, that keeps Secret dex-check-ride-credentials (keys DEX_TOKEN_URL, DEX_CLIENT_ID, DEX_CLIENT_SECRET) in that app CI namespace equal to {name}-oauth-credentials, for the check ride (docs/user/dex-check-ride-credentials.md). It is declared exactly when the credentials Secret is, and removed with the XR. The function publishes only to app-<app>-cicd with <app> from the platform-stamped hangar.io/app label (equality, never parsed from a namespace); anything else, or a second XR of the same app also setting checkRide (lowest namespace/name wins), publishes nothing and raises a Warning event."
       ],
       "conditions": [
@@ -393,7 +393,7 @@
     },
     "mongodb": {
       "agentNotes": [
-        "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. kind-prod pins spec.mongoVersion to 7.0 for a kernel bug."
+        "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. A cluster on Linux kernel 6.19 to 7.0.13 pins spec.mongoVersion to 7.0 (MongoDB 8.0 crashes there)."
       ],
       "conditions": [
         {
@@ -656,7 +656,7 @@
     },
     "rabbitmq": {
       "agentNotes": [
-        "Never end a Go-template comment with a right-trim marker right before apiVersion: v0.3.128 shipped a RabbitmqCluster with no apiVersion that way.",
+        "Never end a Go-template comment with a right-trim marker right before apiVersion: the trim glues apiVersion onto the comment line and the RabbitmqCluster renders without one.",
         "Attach mode composes a Usage that blocks deleting the broker while attachers exist. The topology operator's webhook fails closed: an outage shows as Synced=False with RabbitMQTopologyWebhookUnavailable."
       ],
       "conditions": [

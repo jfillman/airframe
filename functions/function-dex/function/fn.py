@@ -1,4 +1,4 @@
-"""function-dex (SP-4)
+"""function-dex
 
 Single-step Composition pipeline for the `Dex` XRD (`xrds/dex.yaml`), both modes:
 
@@ -11,21 +11,18 @@ Single-step Composition pipeline for the `Dex` XRD (`xrds/dex.yaml`), both modes
           client_credentials grant. This is the one piece that genuinely needs a custom
           function rather than pure templating: Dex has no CRD a Composition can render for
           "register a client" (its own internal storage CRDs are keyed by a nonstandard
-          FNV-64 hash of the client ID, not a stable interface to build on - see
-          hangar's project_sp4_oauth_dex_investigation.md), so registration goes through
+          FNV-64 hash of the client ID, not a stable interface to build on), so registration goes through
           Dex's real gRPC Admin API (api/v2, CreateClient) instead. CreateClient is
           idempotent on the client ID only (real Dex answers already_exists for a known id and
           leaves the stored secret untouched - it never adopts the one we send), so this function
           calls it every reconcile and, on already_exists, reads the server's client back with
           GetClient and lets the SERVER's secret win: the composed Secret converges on what the
           server actually holds. The secret is generated only when the server has no client yet,
-          the same generate-once-then-reuse pattern compositions/mongodb/templates/password.yaml
-          established for this catalog, with the server rather than the Secret as the source of
-          truth after that. A transient admin-API failure keeps the previously observed Secret
+          the same generate-once-then-reuse pattern as compositions/mongodb/templates/password.yaml,
+          with the server rather than the Secret as the source of truth after that. A transient admin-API failure keeps the previously observed Secret
           declared (never pruned), so an app's credentials do not vanish while the server restarts.
 
-NOTE ON SDK ERGONOMICS: follows the same patterns as ../function-rollout-watcher/function/fn.py
-(this repo's other custom function) - see that file's own header for the SDK-version caveat.
+Follows the same SDK patterns as ../function-rollout-watcher/function/fn.py.
 """
 
 import base64
@@ -105,8 +102,7 @@ def build_server_config(issuer):
     The `connectors` entry is a real Dex requirement, not a design choice: Dex's own
     server.go refuses to start with zero connectors ("server: no connectors specified"),
     even though this server only ever issues client_credentials tokens and no interactive
-    login ever reaches it - confirmed live (a real Dex pod crashed on exactly this before
-    the connector was added). `mockCallback` is Dex's own placeholder connector for this
+    login ever reaches it. `mockCallback` is Dex's own placeholder connector for this
     situation (its real examples/grpc-client/config.yaml, a Dex-authored example of gRPC
     client management, uses the same connector for the same reason) - it's a real Dex
     connector type, but nothing ever drives it, since nothing here initiates a browser login
@@ -141,11 +137,10 @@ def deployment_strategy(pod_spec, pvcs):
     A pod that mounts a single-attach claim (ReadWriteOnce, ReadWriteOncePod) gets Recreate.
     The default RollingUpdate with one replica rounds to surge 1, unavailable 0: the new pod
     is created while the old one still holds the volume, so an EBS (or any block) volume
-    cannot attach to it and the rollout never finishes. It deadlocked on eks-dev: the old pod
-    crash-looped holding the claim, the new one sat in ContainerCreating with
-    FailedAttachVolume. The old lab's local-path volumes never enforced single attach, which
-    hid it. Recreate stops the old pod before the new one starts, at the price of a short
-    outage per rollout. A single-writer sqlite server has to take that outage anyway.
+    cannot attach to it and the rollout never finishes: the new pod sits in ContainerCreating
+    with FailedAttachVolume. Volumes that do not enforce single attach (local-path) hide this.
+    Recreate stops the old pod before the new one starts, at the price of a short outage per
+    rollout. A single-writer sqlite server has to take that outage anyway.
 
     `rollingUpdate: None` is deliberate. The API server defaults rollingUpdate (25%/25%)
     onto a Deployment created without a strategy, and validation forbids rollingUpdate
@@ -213,7 +208,7 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                     # runAsNonRoot can't verify a name. fsGroup is what lets dex create
                     # /var/dex/dex.db on a fresh volume: an EBS (or any block) PVC mounts
                     # root-owned, so without it dex crash-loops with "unable to open database
-                    # file". The old lab's local-path volumes were world-writable, which hid it.
+                    # file". World-writable volumes (local-path) hide this.
                     "securityContext": {
                         "runAsNonRoot": True,
                         "runAsUser": DEX_UID,
@@ -228,7 +223,7 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                         # "unsupported_grant_type". In v2.46.0 the grant is off unless listed:
                         # the default grant list adds it only behind a feature flag, so
                         # build_server_config's explicit `oauth2.grantTypes` is what enables
-                        # it (cmd/dex/serve.go). Until v0.1.7 this was the floating :master tag.
+                        # it (cmd/dex/serve.go).
                         "image": "ghcr.io/dexidp/dex:v2.46.0",
                         "args": ["dex", "serve", "/etc/dex/config.yaml"],
                         "ports": [
@@ -253,12 +248,9 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                             "requests": {"cpu": sizing["cpu_req"], "memory": sizing["mem_req"]},
                             "limits": {"cpu": sizing["cpu_lim"], "memory": sizing["mem_lim"]},
                         },
-                        # /dex/healthz (issuer-path-prefixed, verified live against a real
-                        # pod - server.go registers /healthz on the same router as every
-                        # issuer-prefixed route, not at bare root; there's no separate
-                        # /ready or /live variant on this port, only cmd/dex/serve.go's
-                        # own "telemetry" listener has those, on a different port this
-                        # Deployment doesn't expose).
+                        # /dex/healthz: server.go registers /healthz under the issuer's path
+                        # prefix, not at the root. /ready and /live exist only on Dex's
+                        # telemetry listener, a port this Deployment does not expose.
                         "readinessProbe": {
                             "httpGet": {"path": "/dex/healthz", "port": HTTP_PORT},
                             "initialDelaySeconds": 5,
@@ -322,9 +314,8 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
 
 
 def server_component_ready(req):
-    """AF-6a: server mode's ComponentReady, from the observed Deployment's own
-    availableReplicas - same "read the real composed resource, not a proxy" reasoning as
-    every other component's status.yaml in this catalog."""
+    """server mode's ComponentReady, from the observed Deployment's availableReplicas, the
+    same "read the composed resource, not a proxy" rule as every component's status.yaml."""
     deploy = req.observed.resources.get("deployment")
     # fnv1.Resource is a real protobuf message (.resource, .ready are attributes), not a
     # Struct - only the Struct itself (deploy.resource) supports [] access. Same distinction
@@ -392,18 +383,17 @@ async def get_dex_client(grpc_address, client_id):
 
 
 def server_usage(xr, server_ref):
-    """A Crossplane Usage that blocks deleting the Dex server XR while this attacher exists (review
-    C13). Without it, deleting a server stranded every attacher: its credentials Secret points at an
-    issuer that is gone. Cross-namespace via of.resourceRef.namespace.
+    """A Crossplane Usage that blocks deleting the Dex server XR while this attacher exists. Without
+    it, deleting a server strands every attacher: its credentials Secret points at an issuer that is
+    gone. Cross-namespace via of.resourceRef.namespace.
 
     `by` is this XR's own composed credentials Secret, the thing that actually needs the server.
     Crossplane refuses a cross-namespace `of` without a `by` ("cross-namespace spec.of is not allowed
-    without spec.by", hangar-dev 2026-10-21: every attacher of skyport-auth was Synced=False). It must
-    not be the XR itself: a composed Usage whose `by` is its own composite deadlocks a foreground delete
-    (the Usage controller waits for `by` to be gone while the XR waits for the Usage, which carries its
-    blockOwnerDeletion controller ref; boarding-api dev board-oauth, 2026-10-19). A sibling has no such
-    ref, and a Secret has no finalizer, so the XR's delete removes it and the Usage is released - the
-    same shape as the RabbitMQ attach Usage's composed User.
+    without spec.by"). It must not be the XR itself: a composed Usage whose `by` is its own composite
+    deadlocks a foreground delete (the Usage controller waits for `by` to be gone while the XR waits
+    for the Usage, which carries its blockOwnerDeletion controller ref). A sibling has no such ref,
+    and a Secret has no finalizer, so the XR's delete removes it and the Usage is released - the same
+    shape as the RabbitMQ attach Usage's composed User.
 
     So it is declared exactly when the Secret is: on success, and on a failed reconcile that re-declares
     an observed Secret (a Dex outage never prunes either). Before the first registration there are no
@@ -586,11 +576,9 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
 
         if mode == "server":
             # config/pvc/service/networkpolicy have no status.conditions for
-            # function-auto-ready's generic detection to find - same gotcha
-            # function-rollout-watcher's own ServiceAccount hit (see that file's
-            # build_diagnosis_service_account docstring). Only the Deployment has a real
-            # Available condition auto-ready can read, so it's the one resource left for
-            # auto-ready to judge.
+            # function-auto-ready to read, so they are marked ready here. Only the
+            # Deployment has a real Available condition, so it's the one resource left
+            # for auto-ready to judge.
             for name, manifest in build_server_resources(xr_name, xr_namespace, spec, labels).items():
                 rsp.desired.resources[name].resource.update(manifest)
                 if name != "deployment":
@@ -643,10 +631,9 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
 
             def fail(reason, message):
                 # Fail closed on the CONDITION, but never prune a Secret an app is already
-                # using: re-declare the observed one unchanged. Without this, a Dex restart
-                # (or a 5 s timeout) deleted every attacher's credentials for a reconcile,
-                # and the next pass - seeing no Secret - generated a new secret the server
-                # would then refuse to adopt: the exact mismatch this branch now guards against.
+                # using: re-declare the observed one unchanged. Otherwise a Dex restart (or a
+                # 5 s timeout) would delete every attacher's credentials for a reconcile, and
+                # the next pass, seeing no Secret, would generate a secret the server refuses.
                 response.set_conditions(rsp, resource.Condition(
                     typ="ComponentReady", status="False", reason=reason, message=message,
                 ))
@@ -698,9 +685,8 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                     "jwks-url": f"{issuer}/keys",
                 }),
             )
-            # Explicit ready=True: a plain Secret has no status.conditions for Crossplane's
-            # default readiness auto-detection - same gotcha function-rollout-watcher's own
-            # ServiceAccount hit (see that file's build_diagnosis_service_account docstring).
+            # Explicit ready=True: a plain Secret has no status.conditions for
+            # function-auto-ready to read.
             rsp.desired.resources["oauth-credentials"].ready = fnv1.READY_TRUE
             declare_usage()
             if outcome == "created":

@@ -1,10 +1,9 @@
-"""AF-4b: the dead-end rules (L4 policy, L5 conventions, part of L6 references). Each function takes
-the parsed values file and returns a list of (loc, rule, message, hint, severity) tuples - severity is
+"""The dead-end rules: policy, naming conventions and some references. Each function takes the
+parsed values file and returns a list of (loc, rule, message, hint, severity) tuples - severity is
 "error" or "warning". Static only (no cluster, no helm) so these run under --no-render too.
 
-Each rule id here corresponds to a documented "dead end" - a mistake this catalog has actually hit or
-anticipates, listed in the handoff/roadmap's own dead-ends sections and hangar/docs/autopilot/
-airframe-ai-friendly.md's AF-4 seed-rule table.
+Each rule id names a mistake that leads nowhere useful; tools/rule_catalog.py describes every one and
+the contract publishes that catalog.
 """
 import re
 
@@ -90,8 +89,8 @@ def secret_literal_rule(data):
 
 def hand_written_component_ref_rule(data):
     """AF-COMP-003 (advisory): a valueFrom.secretKeyRef/configMapKeyRef name matches the naming
-    convention a real components[] entry's own output would produce - the exact shape of the gap
-    AF-3's fromComponent closes. Warning, not an error: the fleet isn't fully migrated yet."""
+    convention a real components[] entry's own output would produce, which fromComponent says
+    directly. Warning, not an error: the fleet isn't fully migrated yet."""
     out = []
     comp_names = {c["name"] for c in (data.get("components") or []) if isinstance(c, dict) and c.get("name")}
     if not comp_names:
@@ -112,7 +111,6 @@ def hand_written_component_ref_rule(data):
                                  f"'{name}' looks like component '{name[: -len(suf)]}'s own output, hand-written",
                                  "use fromComponent instead - see that component's xrds/<type>.meta.yaml for its output names", "warning"))
     return out
-
 
 
 # A hand-written in-cluster Service host: <service>.<namespace>.svc[.cluster.local]. A superset of the hangar scorecard's
@@ -180,6 +178,7 @@ def hand_written_service_url_rule(data):
         out.append((f"/env/{i}/value", "AF-SVC-001",
                     f"'{m.group(0)}' is a hand-written in-cluster Service URL", hint, "warning"))
     return out
+
 
 def all_deadend_problems(data, schema):
     problems = []

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""airframe-validate --xr: the XR write path rejects typos (review finding A2).
+"""airframe-validate --xr: the XR write path rejects typos.
 
 A misspelled field in an XR request is pruned silently by the API server (client-side apply, no strict
 field validation from Argo CD), so the tenants repo needs the check before merge. This proves the mode

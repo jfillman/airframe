@@ -29,6 +29,7 @@ NOTE ON SDK ERGONOMICS: follows the same patterns as ../function-rollout-watcher
 """
 
 import base64
+import os
 import secrets as pysecrets
 
 import grpc
@@ -46,6 +47,24 @@ HTTP_PORT = 5556
 DEX_UID = 1001
 DEX_GID = 1001
 DEX_CALL_TIMEOUT_SECONDS = 5.0
+
+# SEC-4: the Admin API (gRPC) takes mutual TLS. Dex serves a cert-manager Certificate this function
+# renders next to the Deployment, signed by the platform's cluster CA, and trusts only clients that
+# CA signed (`tlsClientCA`). The function itself is the client: its own short-lived Certificate is
+# issued from the same CA by the platform (apron) and mounted into the function pod through its
+# DeploymentRuntimeConfig. The issuer is a platform-wide name (the cluster CA every lab cluster
+# has), so the XRD takes no issuer field.
+GRPC_TLS_ISSUER = {"name": "hangar-cluster-ca", "kind": "ClusterIssuer", "group": "cert-manager.io"}
+GRPC_TLS_MOUNT = "/etc/dex-grpc-tls"  # in the Dex pod; the Secret's tls.crt, tls.key, ca.crt
+GRPC_TLS_DURATION = "2160h"
+GRPC_TLS_RENEW_BEFORE = "720h"
+GRPC_TLS_REVISION_ANNOTATION = "hangar.io/grpc-tls-revision"
+# In the function pod: where the platform mounts the function's client certificate. Overridable
+# through the environment, read on every call (never cached), so a renewal needs no restart.
+CLIENT_TLS_DIR_ENV = "DEX_CLIENT_TLS_DIR"
+CLIENT_TLS_DEFAULT_DIR = "/etc/function-dex/tls"
+# The pods of this function, as Crossplane labels them (pkg.crossplane.io/function = Function name).
+FUNCTION_POD_LABEL = {"pkg.crossplane.io/function": "function-dex"}
 
 SIZES = {
     "small": {"cpu_req": "50m", "mem_req": "64Mi", "cpu_lim": "200m", "mem_lim": "128Mi"},
@@ -96,11 +115,37 @@ def dex_issuer(ref):
     return f"http://{dex_host(ref)}:{HTTP_PORT}/dex"
 
 
+def grpc_tls_secret_name(xr_name):
+    return f"{xr_name}-grpc-tls"
+
+
+def build_grpc_certificate(xr_name, xr_namespace, labels):
+    """The Dex Admin API's serving certificate, from the cluster CA. The Service's own DNS names
+    are what the function dials (dex_grpc_address), so they are what it verifies. The Secret
+    carries tls.crt, tls.key and ca.crt; Dex gets ca.crt as the client CA."""
+    host = dex_host({"name": xr_name, "namespace": xr_namespace})
+    return {
+        "apiVersion": "cert-manager.io/v1",
+        "kind": "Certificate",
+        "metadata": {"name": f"{xr_name}-grpc-tls", "namespace": xr_namespace, "labels": labels},
+        "spec": {
+            "secretName": grpc_tls_secret_name(xr_name),
+            "dnsNames": [xr_name, f"{xr_name}.{xr_namespace}", f"{xr_name}.{xr_namespace}.svc", host],
+            "usages": ["digital signature", "key encipherment", "server auth"],
+            "duration": GRPC_TLS_DURATION,
+            "renewBefore": GRPC_TLS_RENEW_BEFORE,
+            "privateKey": {"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"},
+            "issuerRef": dict(GRPC_TLS_ISSUER),
+        },
+    }
+
+
 def build_server_config(issuer):
     """Dex's own config.yaml - sqlite storage (no external DB for this scope), the
     client_credentials grant enabled cluster-wide (real, documented Dex feature -
     server/grants/clientcredentials.go - not per-client), gRPC Admin API enabled on
-    GRPC_PORT for function-dex's own CreateClient calls.
+    GRPC_PORT for function-dex's own CreateClient calls, mutual TLS only (SEC-4: Dex requires a
+    client certificate once tlsClientCA is set).
 
     The `connectors` entry is a real Dex requirement, not a design choice: Dex's own
     server.go refuses to start with zero connectors ("server: no connectors specified"),
@@ -121,6 +166,9 @@ web:
   http: 0.0.0.0:{HTTP_PORT}
 grpc:
   addr: 0.0.0.0:{GRPC_PORT}
+  tlsCert: {GRPC_TLS_MOUNT}/tls.crt
+  tlsKey: {GRPC_TLS_MOUNT}/tls.key
+  tlsClientCA: {GRPC_TLS_MOUNT}/ca.crt
 oauth2:
   grantTypes:
     - client_credentials
@@ -166,12 +214,17 @@ def deployment_strategy(pod_spec, pvcs):
     return {"type": "RollingUpdate"}
 
 
-def build_server_resources(xr_name, xr_namespace, spec, labels):
+def build_server_resources(xr_name, xr_namespace, spec, labels, grpc_tls_revision=None):
     """server mode: Deployment + Service + ConfigMap + PVC. Pure templating - safe to
     re-render identically every reconcile, no live state needed.
 
     One replica, always: the XRD has no replicas field, and sqlite on a ReadWriteOnce
-    volume is single-writer, so the count is fixed here rather than read from spec."""
+    volume is single-writer, so the count is fixed here rather than read from spec.
+
+    `grpc_tls_revision` is the observed Certificate's status.revision. Dex reads its gRPC
+    certificate once, at start, so the revision goes on the pod template: a renewal changes it and
+    the Deployment replaces the pod, which then serves the new certificate (otherwise the old pod
+    would serve an expired one after the renewal window)."""
     size = safe_get(spec, "size", default="small") or "small"
     sizing = SIZES[size]
     storage_size = safe_get(spec, "storageSize", default="1Gi") or "1Gi"
@@ -185,6 +238,8 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
         "metadata": {"name": f"{xr_name}-config", "namespace": xr_namespace, "labels": labels},
         "data": {"config.yaml": build_server_config(issuer)},
     }
+
+    resources["grpc-tls"] = build_grpc_certificate(xr_name, xr_namespace, labels)
 
     resources["pvc"] = {
         "apiVersion": "v1",
@@ -205,7 +260,10 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                             # real HA story needs a shared DB backend, out of scope here.
             "selector": {"matchLabels": {"app.kubernetes.io/name": xr_name}},
             "template": {
-                "metadata": {"labels": {**labels, "app.kubernetes.io/name": xr_name}},
+                "metadata": {
+                    "labels": {**labels, "app.kubernetes.io/name": xr_name},
+                    "annotations": {GRPC_TLS_REVISION_ANNOTATION: str(grpc_tls_revision or 0)},
+                },
                 "spec": {
                     # The image runs as dex:dex, which its /etc/passwd and /etc/group map to
                     # 1001:1001 (Dockerfile at v2.46.0: `addgroup -g 1001`, `adduser -u 1001`).
@@ -248,6 +306,7 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                             {"name": "config", "mountPath": "/etc/dex", "readOnly": True},
                             {"name": "data", "mountPath": "/var/dex"},
                             {"name": "tmp", "mountPath": "/tmp"},
+                            {"name": "grpc-tls", "mountPath": GRPC_TLS_MOUNT, "readOnly": True},
                         ],
                         "resources": {
                             "requests": {"cpu": sizing["cpu_req"], "memory": sizing["mem_req"]},
@@ -272,6 +331,7 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
                         {"name": "config", "configMap": {"name": f"{xr_name}-config"}},
                         {"name": "data", "persistentVolumeClaim": {"claimName": f"{xr_name}-data"}},
                         {"name": "tmp", "emptyDir": {"sizeLimit": "16Mi"}},
+                        {"name": "grpc-tls", "secret": {"secretName": grpc_tls_secret_name(xr_name)}},
                     ],
                 },
             },
@@ -295,10 +355,14 @@ def build_server_resources(xr_name, xr_namespace, spec, labels):
 
     allowed = safe_get(spec, "allowedNamespaces", default=[]) or []
     ingress_rules = [
-        # The gRPC Admin port is for function-dex's own CreateClient calls only - it runs
-        # centrally in crossplane-system, never in an app namespace.
+        # The gRPC Admin port is for function-dex's own CreateClient calls only: its pods, in
+        # crossplane-system (a namespaceSelector and a podSelector in one `from` entry are ANDed).
+        # The client certificate is the real gate; this keeps every other pod from even dialling.
         {
-            "from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "crossplane-system"}}}],
+            "from": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "crossplane-system"}},
+                "podSelector": {"matchLabels": dict(FUNCTION_POD_LABEL)},
+            }],
             "ports": [{"protocol": "TCP", "port": GRPC_PORT}],
         },
     ]
@@ -367,6 +431,27 @@ def observed_client_secret(data):
     return base64.b64decode(b64).decode()
 
 
+def dex_channel_credentials():
+    """Channel credentials from the function's client certificate files, read afresh on every
+    call: cert-manager renews the Secret in place and the kubelet swaps the mounted files, so a
+    renewal needs no restart. `ca.crt` verifies the server; tls.crt/tls.key are the client's
+    identity. A missing or unreadable file raises OSError, which the caller reports as a failed
+    attach (never a silent insecure fallback)."""
+    tls_dir = os.environ.get(CLIENT_TLS_DIR_ENV) or CLIENT_TLS_DEFAULT_DIR
+
+    def read(name):
+        with open(os.path.join(tls_dir, name), "rb") as f:
+            return f.read()
+
+    return grpc.ssl_channel_credentials(
+        root_certificates=read("ca.crt"), private_key=read("tls.key"), certificate_chain=read("tls.crt"),
+    )
+
+
+def dex_channel(grpc_address):
+    return grpc.aio.secure_channel(grpc_address, dex_channel_credentials())
+
+
 async def create_dex_client(grpc_address, client_id, client_secret, name):
     """Register a confidential OAuth2 client on the shared Dex server via its real Admin gRPC
     API. NOT idempotent on (id, secret), only on id: real Dex (server/apiserver/clients.go)
@@ -374,7 +459,7 @@ async def create_dex_client(grpc_address, client_id, client_secret, name):
     included - exactly as it was, and UpdateClient cannot change a secret either. The caller
     treats already_exists as "the server's secret wins" and reads it back with get_dex_client,
     never as confirmation that the secret it just sent is the one in use."""
-    async with grpc.aio.insecure_channel(grpc_address) as channel:
+    async with dex_channel(grpc_address) as channel:
         stub = dexgrpc.DexStub(channel)
         req = dexpb.CreateClientReq(
             client=dexpb.Client(id=client_id, secret=client_secret, public=False, name=name),
@@ -386,7 +471,7 @@ async def get_dex_client(grpc_address, client_id):
     """Read a registered client back, secret included - Dex's GetClient returns the stored
     secret - so the composed Secret can converge on the server's truth instead of the other
     way round."""
-    async with grpc.aio.insecure_channel(grpc_address) as channel:
+    async with dex_channel(grpc_address) as channel:
         stub = dexgrpc.DexStub(channel)
         return await stub.GetClient(dexpb.GetClientReq(id=client_id), timeout=DEX_CALL_TIMEOUT_SECONDS)
 
@@ -591,9 +676,13 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             # build_diagnosis_service_account docstring). Only the Deployment has a real
             # Available condition auto-ready can read, so it's the one resource left for
             # auto-ready to judge.
-            for name, manifest in build_server_resources(xr_name, xr_namespace, spec, labels).items():
+            cert = req.observed.resources.get("grpc-tls")
+            # A protobuf Struct number is a float; the annotation is a plain integer string.
+            revision = int(safe_get(cert.resource, "status", "revision", default=0) or 0) if cert else 0
+            for name, manifest in build_server_resources(xr_name, xr_namespace, spec, labels, revision).items():
                 rsp.desired.resources[name].resource.update(manifest)
-                if name != "deployment":
+                # The Certificate has a Ready condition auto-ready reads, like the Deployment.
+                if name not in ("deployment", "grpc-tls"):
                     rsp.desired.resources[name].ready = fnv1.READY_TRUE
             response.set_conditions(rsp, server_component_ready(req))
             response.normal(rsp, f"Dex server {xr_name} rendered")
@@ -681,7 +770,7 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                     else:
                         outcome = "adopted"
                         client_secret = server_secret
-            except grpc.RpcError as e:
+            except (grpc.RpcError, OSError) as e:
                 detail = e.details() if hasattr(e, "details") else str(e)
                 return fail(
                     "DexAttachFailed",

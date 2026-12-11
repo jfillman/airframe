@@ -315,8 +315,8 @@ spec:
             <<- end >>
             ---
             # SHARED PARTIAL (compositions/_shared/render-github-resources/secretstore-xr.yaml): every application composition's
-            # templates/render-github-resources/secretstore-xr.yaml is a symlink to this file, so the six compositions cannot drift apart
-            # again (review C3: four 'identical' templates had grown four to five variants). Per-composition
+            # templates/render-github-resources/secretstore-xr.yaml is a symlink to this file, so the six compositions cannot drift apart.
+            # InfraService keeps its own copy. Per-composition
             # differences come in through the variables that templates/render-github-resources/00-inputs.yaml defines before this
             # file is concatenated after it: none. Edit here, run tools/build-compositions, then
             # tools/test_compositions.py and review every composition's expected/ diff.

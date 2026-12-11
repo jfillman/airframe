@@ -218,12 +218,10 @@ spec:
 
             <<- end >>
             ---
-            # Straight copy of nodejsapplication's own secretstore-xr.yaml - same mechanism,
-            # same reasoning (see that file's own header for the full history). A standalone
-            # infra service is exactly as entitled to its own (service, cluster)-scoped
-            # Infisical project/ClusterSecretStore as any app - e.g. a standalone Postgres
-            # needs somewhere to keep its own admin credentials before any consuming app's
-            # ExternalSecret can reference them.
+            # The same request the app stacks make (compositions/_shared/render-github-resources/
+            # secretstore-xr.yaml), kept as InfraService's own copy. An InfraService gets its own
+            # (service, cluster)-scoped Infisical project and ClusterSecretStore like any app, so a
+            # standalone Postgres has somewhere to keep its admin credentials before any app reads them.
             <<- if $clusterOk >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile

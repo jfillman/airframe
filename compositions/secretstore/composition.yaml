@@ -136,7 +136,7 @@ spec:
             ---
             ---
             # The shared-mode ClusterSecretStore (environmentSlug == "shared"), named after the project slug
-            # and open to every app-<app>-* namespace on this cluster. per-env-secretstore.yaml renders the
+            # and open to every app-<app>-* and infra-<app>-* namespace on this cluster. per-env-secretstore.yaml renders the
             # narrowed per-environment sibling under a different name, so the two never collide.
             #
             # Wrapped in a provider-kubernetes Object (kubernetes.m.crossplane.io): Crossplane v2 won't let a
@@ -507,7 +507,8 @@ spec:
             ---
             # Per-environment mode (environmentSlug != "shared"): adds the environment <environmentSlug> to
             # the project its shared sibling XR created (same computed slug, no lookup), and a
-            # ClusterSecretStore limited to exactly the namespace app-<app>-<environmentSlug>.
+            # ClusterSecretStore limited to exactly the namespace app-<app>-<environmentSlug>
+            # (infra-<app>-<environmentSlug> for an InfraService).
             #
             # Creates no project and no identity. The store logs in with the shared XR's
             # <slug>-infisical-creds Secret, which is in the same namespace because ApplicationEnvironment

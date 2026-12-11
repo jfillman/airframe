@@ -1,80 +1,25 @@
-# Commits <cluster>/<env>/values.yaml into the app's own gitops-<appName> repo
-# (already created, empty, by NodeJSApplication - see that XRD's own header). Read by
-# gitops-cluster-<cluster>/02-argocd-apps/tenant-onboarding/applicationset.yaml's
-# second source ($ref'd valueFiles: - $appsrc/<cluster>/{{.env}}/values.yaml).
+# Seeds <cluster>/<env>/values.yaml in the app's gitops repo (gitops-<appName>, or
+# gitops-infra-<appName> for an InfraService). The target cluster's tenant-onboarding ApplicationSet
+# passes it to the chart as a value file. Behind the $clusterOk gate (00-cluster-gate.yaml).
 #
-# $clusterOk/$appName/$env/$cluster/$xrName all come from 00-cluster-gate.yaml,
-# declared once there - see that file's own header for why. Wrapped in the gate: if
-# the target cluster isn't a registered, crossplaneReady upper-env cluster, this
-# resource simply isn't rendered at all - the status step reports ClusterReady: False
-# instead, same "structural backstop, refuse rather than partially succeed" instinct
-# already used for the ClusterReady condition (status/status.yaml).
+# Identity only: appName, appType, cluster, clusterType and envName. clusterType is the registry
+# record's type (always upper here), from which the chart picks its secret layout. No rollout: key:
+# the environment gets the chart's default workload, and nothing renders until Glidepath's
+# release.yaml names an image. "This environment runs no service" is rollout.enabled: false, which a
+# person sets.
 #
-# clusterType (2026-10-16) is the target cluster's registry `type`, read by 00-cluster-gate.yaml
-# (always "upper" here: the gate admits nothing else). The chart decides its dev-vs-upper secret
-# layout from it instead of comparing `cluster` with a dev cluster name it used to default.
-#
-# Identity only, no rollout: key (2026-10-10). The environment gets the chart's default
-# workload (a service), and nothing renders until a release names an image (release.yaml,
-# written by Glidepath). This used to seed rollout: null as "nothing deployed yet", but that
-# value means "this environment runs no service": with the release file split, release.yaml
-# could not undo it, so the first release rendered no Rollout and the chart's release-tracking
-# guard failed (sky-marshall staging, 2026-10-10). "No service here" is now an explicit
-# rollout.enabled: false that a person sets; "not deployed yet" is the absence of a release.
-#
-# managementPolicies (no "Update", and - 2026-09-16 - no "Delete" either):
-#
-# No "Update": real bug hit live 2026-08-18: without this, the provider's default
-# "*" policy drift-corrects any post-bootstrap edit (checkout-api-kind-prod-prod's
-# real rollout.image/ports config) back to this static rollout: null on the next
-# reconcile - confirmed via the file's own git history, a "Bootstrap prod
-# environment" commit reverting the developer's "update app config" commit ~17
-# minutes later. Same fix, same reasoning, as nodejsapplication's src-repo.yaml
-# already applied to package.json/index.js/Containerfile/.gitignore/README.md - this
-# file is exactly that same category (scaffold once, developer/CI owns it after),
-# just missed when that fix was made since it lives in a different Composition.
-# Deliberately different from THIS Composition's own cluster-identity-yaml.yaml,
-# which keeps full management (including Update) because nothing but the
-# Composition should ever touch that one.
-#
-# No "Delete" either: a THIRD occurrence of the same class of bug, live-confirmed
-# 2026-09-15 on order-api - the real, already-deployed prod release
-# (rollout.image + the full releaseTracking block, tag 0.1.4-d3c2570) got wiped
-# back to this bootstrap rollout: null, ~18 minutes after pre-prod was onboarded
-# as a brand-new sibling env on the SAME cluster. Root cause: this resource is
-# gated behind the "if $clusterOk" conditional (00-cluster-gate.yaml), and $clusterOk is
-# computed from an ExtraResources lookup of ONE ConfigMap shared by every
-# ApplicationEnvironment XR targeting the same cluster (matched by cluster name
-# alone, not by env) - that file's own header already documents this lookup as
-# having a normal "not found yet on the first pass" transient-false window. When
-# that window lands on an EXISTING env's reconcile (not just a brand-new XR's
-# first pass) while a sibling env's onboarding is in flight, this resource
-# briefly drops out of the desired set; with Delete allowed, Crossplane actually
-# deleted the real GitHub file, and the very next reconcile (once $clusterOk goes
-# true again) re-Created it via overwriteOnCreate: true with the bootstrap
-# content, since Crossplane's own record of ever having managed it was gone.
-# cluster-identity-yaml.yaml already excludes Delete for a related reason (a
-# shared per-cluster file mustn't vanish when one sibling env's XR is deleted) -
-# same remedy applies here for a different trigger (a transient gate flap, not a
-# deliberate XR deletion): losing Delete means a real env's decommission leaves
-# its values.yaml orphaned in gitops-<app> until a human cleans it up - a
-# deliberate, accepted tradeoff, the same one already made for the shared files,
-# and clearly preferable to silently destroying a live, deployed release's
-# config out from under it.
-#
-# crossplane.io/external-name added, format "<repo>:<file>:" - same class of bug as the
-# 2026-08-18 Update-policy fix above, hit again live 2026-09-02 via a different trigger:
-# a cluster rebuild wipes Crossplane's state but not GitHub's, so this MR comes back with
-# no external-name, defaults to Create, and overwriteOnCreate: true silently overwrites
-# a real developer/CI-edited values.yaml (image tag, rollout config) with the bootstrap
-# rollout: null again. This is the highest-stakes file in the whole catalog to get this
-# wrong - it's what's actually deployed. Setting external-name makes the MR adopt the
-# existing file on rebuild instead of re-Creating over it.
-#
-# That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-# "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML. Real, fleet-wide
-# live bug (every app-scaffolding composition in this catalog was Synced: False from
-# this) - see springbootapplication's own src-repo.yaml for the full writeup.
+# A create-once scaffold: after the first write the file belongs to the developer and the release
+# process, so the Composition must never write it again.
+#   - No Update: the provider would drift-correct a developer's edit back to this content.
+#   - No Delete: the $clusterOk gate can briefly read false on an existing environment's
+#     reconcile; with Delete allowed, that flap deletes the live file and the next pass re-creates
+#     it from this template.
+#   - external-name pinned to "<repo>:<file>:" (quoted: the trailing colon is invalid plain YAML)
+#     and overwriteOnCreate: false: after a cluster rebuild or XR recreate, the provider adopts the
+#     existing file instead of overwriting it.
+#   - Ledgered in status.scaffold.done (00-scaffold-done.yaml) and then no longer composed.
+# The cost of no Delete: decommissioning an environment leaves this file behind for a person to
+# remove.
 <<- if $clusterOk >>
 <<- if not (has "values-yaml" $scaffoldDone) >>
 apiVersion: repo.github.m.upbound.io/v1alpha1

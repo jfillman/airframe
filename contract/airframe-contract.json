@@ -1316,12 +1316,12 @@
         {
           "reasons": [
             {
-              "meaning": "spec.cluster is in the cluster registry with a tenants repo; files are composed.",
+              "meaning": "spec.cluster's registry record is type upper with crossplaneReady true; files are composed.",
               "reason": "ClusterEligible",
               "status": "True"
             },
             {
-              "meaning": "spec.cluster is missing from the registry or not eligible; nothing is composed.",
+              "meaning": "spec.cluster is missing from the registry, is a dev cluster, or is not crossplaneReady; nothing is composed.",
               "reason": "ClusterNotEligible",
               "status": "False"
             }

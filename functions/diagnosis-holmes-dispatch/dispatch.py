@@ -1,19 +1,13 @@
 """
-diagnosis-holmes-dispatch: thin replacement for ai-rollout's bespoke
-diagnosis-job/agent.py.
+diagnosis-holmes-dispatch: the diagnosis Job's entry point.
 
-Where agent.py ran its own Claude tool-use loop (spawning kubernetes-mcp-server
-and github-mcp-server as stdio subprocesses, holding its own
-ANTHROPIC_API_KEY + GITHUB_PERSONAL_ACCESS_TOKEN), this script holds neither
-credential: it makes exactly one HTTP call to an already-running, shared
-HolmesGPT service (POST /api/chat), which has its own standing credentials
-and its own k8s + GitHub MCP toolsets already wired up. Same investigation
-protocol as before (ported from agent.py's SYSTEM_PROMPT), same env-var
-contract from the Composition Function's build_diagnosis_job() (unchanged),
-just handed off instead of performed locally.
+Makes one HTTP call to the cluster's HolmesGPT service (POST /api/chat) with
+the investigation brief below, then sends the result to the configured
+notification backends (notify.py). It holds no credentials: Holmes has its own,
+and its own Kubernetes and GitHub tools.
 
-Required environment variables (same names function-rollout-watcher already
-sets - see fn.py's build_diagnosis_job()):
+Required environment variables (set by function-rollout-watcher's
+build_diagnosis_job()):
   ROLLOUT_NAME, ROLLOUT_NAMESPACE
   GITOPS_OWNER, GITOPS_REPO, GITOPS_BASE_BRANCH, GITOPS_MANIFEST_PATH
   SRC_OWNER, SRC_REPO, SRC_BASE_BRANCH, SRC_PATH
@@ -21,13 +15,11 @@ sets - see fn.py's build_diagnosis_job()):
 Optional:
   HOLMES_URL   - defaults to the in-cluster HolmesGPT Service
   HOLMES_MODEL - model override passed to Holmes; unset uses Holmes' own
-                 configured default (claude-sonnet)
+                 configured default
 
-Also optional - notification backends, sent once a real Holmes result comes
-back (see notify.py's own module docstring for the full contract, and for how
-to add a new backend beyond Slack):
+Notification backends (see notify.py):
   NOTIFY_SLACK_ENABLED, NOTIFY_SLACK_CHANNEL, SLACK_WEBHOOK_URL
-  NOTIFY_PAGERDUTY_ENABLED, PAGERDUTY_ROUTING_KEY (stub, not yet implemented)
+  NOTIFY_PAGERDUTY_ENABLED, PAGERDUTY_ROUTING_KEY (stub, not implemented)
 """
 
 import json
@@ -179,31 +171,13 @@ def main():
 
 
 def _parse_diagnosis(result: dict) -> dict:
-    """Real bug caught live: Holmes' /api/chat response envelope carries the
-    actual response_format JSON (root_cause/fix_repo/pr_url/summary) as a
-    STRING inside result['analysis'] - its own free-text answer field, which
-    happens to be valid JSON because response_format constrained the model's
-    output, not a nested object Holmes parses for you. notify_all() was
-    reading those keys straight off the top-level envelope (which has no such
-    keys - only 'analysis', 'conversation_history', token/cost stats, ...) and
-    silently got nothing every time, hence every Slack message showing "none
-    reported" for all three fields despite Holmes' own analysis text (and the
-    real PR) being right there.
+    """Return Holmes' answer as a dict.
 
-    Second real bug, caught the very next live run after the first fix:
-    response_format isn't reliably honored - one run came back with a normal
-    prose/markdown analysis instead of the constrained JSON, and the JSON
-    parse above legitimately failed ("Expecting value: line 1 column 1"). The
-    original fallback (empty dict) meant the resulting notification carried NO
-    content at all, discarding a perfectly good investigation just because it
-    wasn't in the expected shape - and a root_cause-only fallback (the first
-    version of this fix) still silently dropped fix_repo/pr_url/pr_title, even
-    though Holmes DID open a real PR in that same run (confirmed live - it
-    still calls create_pull_request regardless of whether its final answer
-    honors response_format, those are independent). Best-effort regex-recovers
-    a PR URL straight out of the prose - Holmes reliably mentions the PR it
-    just opened somewhere in its own summary even off the JSON-schema path -
-    and derives fix_repo from that URL rather than leaving it unrecoverable.
+    Holmes returns the response_format JSON as a string in result['analysis'],
+    not as parsed keys on the envelope, so it is parsed here. Holmes does not
+    always honor response_format: when the analysis is prose, fall back to the
+    raw text as root_cause and recover the PR URL (and fix_repo from it) with a
+    regex, since Holmes still opens the PR and mentions it in its summary.
     """
     analysis = result.get("analysis", "")
     try:

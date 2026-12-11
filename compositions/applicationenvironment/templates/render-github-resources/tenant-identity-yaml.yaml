@@ -1,51 +1,24 @@
-# Commits tenants/<appName>/<env>/identity.yaml into that cluster's own
-# gitops-cluster-<cluster>-tenants - read by that repo's tenant-onboarding
-# ApplicationSet (git generator over tenants/*/*/identity.yaml) to render the real
-# deployment Application via airframe-application. Matches
-# gitops-cluster-dev-tenants/README.md's own documented identity.yaml shape exactly
-# (appName/gitopsRepoUrl/githubOwner/env) - deliberately duplicating the sibling
-# per-app tenants/<appName>/identity.yaml's own gitopsRepoUrl/githubOwner rather than
-# requiring the ApplicationSet to join two files (same reasoning that README already
-# gives). Different file, different consumer, DELIBERATELY not the same nested
-# platformIdentity: shape that sibling file uses (see cluster-identity-yaml.yaml's own
-# header, and nodejsapplication's cicd-identity-yaml.yaml, for why THAT file's schema
-# consolidated app.yaml into itself 2026-08-18) - nothing here reads
-# That external-name value below is double-quoted (fixed 2026-09-04) - the unquoted
-# "<repo>:<file>:" scalar's trailing bare colon is invalid plain-YAML. Real, fleet-wide
-# live bug - see springbootapplication's own src-repo.yaml for the full writeup.
+# Commits tenants/<appName>/<env>/identity.yaml in the target cluster's tenants repo. That
+# cluster's tenant-onboarding ApplicationSet (a git generator over tenants/*/*/identity.yaml)
+# renders the environment's Application from it, through the airframe-application chart. This is the
+# file that makes the environment exist on the cluster: without it the Application is pruned.
 #
-# .platformIdentity.*, forcing that wrapper on would just be cosmetic. gitopsRepoUrl
-# IS now bare (no .git suffix), same system-wide convention as every other copy of
-# this URL, even though this file's own consumer (idp's tenant-onboarding
-# ApplicationSet) never required the change - one URL format everywhere beats a
-# case-by-case exemption. No appRepoUrl here - no consumer at the per-env level.
+# A flat shape (appName, gitopsRepoUrl, githubOwner, env), not platformIdentity:, because that is what
+# the ApplicationSet reads; it repeats the per-app file's URL and owner so the ApplicationSet never
+# joins two files. Optional keys are written only when they mean something, so an environment that
+# sets none of them has exactly the four keys:
+#   type: infra         an InfraService environment, whose namespace is infra-<name>-<env>;
+#   runtime             the app's runtime from its kind (00-app-kind-gate.yaml), passed to the chart
+#                       as observability.runtime for OpenTelemetry auto-instrumentation; none for an
+#                       InfraService;
+#   configMapGenerator  true only: the ApplicationSet adds the <cluster>/<env>/configmap source;
+#   clearanceGate       true only: the ApplicationSet marks the Application for the cluster's gate
+#                       agent;
+#   chart               spec.chart's fields, when the environment renders a non-default chart.
 #
-# $appName/$env/$cluster/$xrName/$platformOwner/$tenantsRepo/$gitopsRepoUrl/
-# $configMapGenerator all come from 00-cluster-gate.yaml - see that file's header for
-# why they're declared once there instead of redeclared per file, and why this whole
-# resource is wrapped in the $clusterOk gate.
-#
-# configMapGenerator (added 2026-08-22): only emitted when true, never a literal
-# `configMapGenerator: false` line - keeps identity.yaml's shape unchanged for every
-# env that hasn't opted in, matching the ApplicationSet's own `hasKey` gate (absent
-# key, not false value, is what "not opted in" means there).
-#
-# clearanceGate (W-43): only emitted when true, same as configMapGenerator - absent, not false, means "not asked", so an
-# identity.yaml that has not opted in is byte-for-byte what it was. The ApplicationSet reads it with `dig`.
-#
-# crossplane.io/external-name added, format "<repo>:<file>:" - same cluster-rebuild fix
-# as this composition's own cluster-identity-yaml.yaml (see that file's header): avoids
-# an unnecessary re-Create/re-commit of this platform-owned, self-healing file every
-# rebuild.
-#
-# managementPolicies (no "Delete") - added 2026-09-16 alongside the same fix on
-# secretstore-xrs.yaml/values-yaml.yaml in this same directory, after a live
-# $clusterOk-gate-flap deletion of the LATTER caused real Infisical project/secret
-# loss (checkout-api-kind-prod, order-api-kind-prod). This file is exactly as exposed
-# to that same race (single-owner per env, no managementPolicies = provider default
-# "*") and its blast radius is worse if hit: this is the file the tenant-onboarding
-# ApplicationSet's git generator reads to render the env's Application at all - losing
-# it would prune the entire deployed workload for that env, not just its config.
+# Platform-owned: Update stays, Delete does not (a $clusterOk flap must never delete the file that
+# keeps the environment's workload alive). External-name pinned ("<repo>:<file>:", quoted) so a
+# rebuilt cluster adopts it.
 <<- if $clusterOk >>
 apiVersion: repo.github.m.upbound.io/v1alpha1
 kind: RepositoryFile

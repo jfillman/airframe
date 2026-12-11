@@ -41,7 +41,7 @@ spec:
     plural: agents
     singular: agent
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # A deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: agents.catalog.hangar.io
   versions:

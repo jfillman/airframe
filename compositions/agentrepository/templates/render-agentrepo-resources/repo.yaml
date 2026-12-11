@@ -35,7 +35,7 @@ metadata:
     <<setResourceNameAnnotation "readme">>
     crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "readme" | default dict) | default (printf "%s:README.md:" $xrName)>>"
 spec:
-  # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+  # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
   # deletes it from GitHub.
   managementPolicies: ["Create", "Observe", "LateInitialize"]
   providerConfigRef:
@@ -73,7 +73,7 @@ metadata:
     <<setResourceNameAnnotation "agents-readme">>
     crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "agents-readme" | default dict) | default (printf "%s:agents/README.md:" $xrName)>>"
 spec:
-  # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+  # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
   # deletes it from GitHub.
   managementPolicies: ["Create", "Observe", "LateInitialize"]
   providerConfigRef:
@@ -99,7 +99,7 @@ metadata:
     <<setResourceNameAnnotation "preflight-readme">>
     crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "preflight-readme" | default dict) | default (printf "%s:preflight/cases/README.md:" $xrName)>>"
 spec:
-  # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+  # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
   # deletes it from GitHub.
   managementPolicies: ["Create", "Observe", "LateInitialize"]
   providerConfigRef:
@@ -125,7 +125,7 @@ metadata:
     <<setResourceNameAnnotation "cicd-yaml">>
     crossplane.io/external-name: "<<dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" (index (.observed.resources | default dict) "cicd-yaml" | default dict) | default (printf "%s:cicd.yaml:" $xrName)>>"
 spec:
-  # Create-once (the scaffold ledger, review C4): after scaffolding the file is the team's; deleting the XR never
+  # Create-once (the scaffold ledger): after scaffolding the file is the team's; deleting the XR never
   # deletes it from GitHub.
   managementPolicies: ["Create", "Observe", "LateInitialize"]
   providerConfigRef:

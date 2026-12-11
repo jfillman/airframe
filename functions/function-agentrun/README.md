@@ -66,11 +66,11 @@ makes it this cluster's answer.
 ## Where is the gateway, and what does it call itself?
 
 The Composition's `gateway_service` input (default `autopilot-gateway`, the Service in `clearance_namespace`) names the
-gateway's Service. A run gets `AUTOPILOT_URL` and a projected token `autopilot-token` (audience `autopilot`). Until R-10e
-it also got `CLEARANCE_URL` (same value) and `clearance-token` (audience `clearance`), for runtime images older than
-R-10b; a run on such an image no longer reaches the gateway, so re-pin it. `clearance_selector` (default
-`app.kubernetes.io/name: autopilot-gateway`) is the pod label the NetworkPolicy allows.
-The model proxy's names (`model-proxy` Service, audience and token) are unchanged.
+gateway's Service. A run gets `AUTOPILOT_URL` and a projected token `autopilot-token` (audience `autopilot`); a runtime
+image that still expects `CLEARANCE_URL` cannot reach the gateway, so re-pin it. `clearance_selector` (default
+`app.kubernetes.io/name: autopilot-gateway`) is the pod label the NetworkPolicy allows. The model proxy keeps its own
+Service name (`model-proxy`), audience and token; the shared Composition points `model_proxy_selector` at the gateway's
+pod, which serves the proxy on port 8081.
 
 ## Which runtime classes does this cluster have?
 

@@ -1,10 +1,7 @@
-# Real Crossplane extra-resources lookup against the cluster registry
-# (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-# moved verbatim (mechanism unchanged) from nodejsapplication's own
-# 00-devcluster-gate.yaml. See that file's own comments for the full "why" behind
-# each piece ($tenantsRepo as registry data not a hardcoded literal, the
-# single-YAML-document structure, etc.) - not re-explained here since the mechanism
-# is identical, just reused for a different XRD.
+# The dev-cluster gate: an extra-resources lookup of spec.devCluster in the cluster registry (charts/cluster-registry),
+# admitting only a record of type dev with cicdReady "true". The body is a copy of
+# compositions/_shared/render-github-resources/00-devcluster-gate.yaml, whose header explains each piece; keep the
+# two in step.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $devCluster := $spec.devCluster >>

@@ -18,7 +18,7 @@ Give Skyport one token issuer, `skyport-auth` (Dex), and make the APIs require i
 
 ## How the pieces fit
 
-- **One Dex server per environment**, in an InfraService, like the broker. Port 5556 serves tokens and keys to the namespaces in `allowedNamespaces`; port 5557 (the admin API) is open only to Crossplane.
+- **One Dex server per environment**, in an InfraService, like the broker. Port 5556 serves tokens and keys to the namespaces in `allowedNamespaces`; port 5557 (the admin API) is open only to Crossplane's function-dex pods, and only with a client certificate from the cluster CA (mutual TLS).
 - **One OAuth client per app**, created by an `attach` component. A caller needs `tokenUrl`, `clientId` and `clientSecret`; an API that checks tokens needs `issuer` and `jwksUrl`.
 - **Service-to-service only.** The one grant is `client_credentials`: no browser, no login page. Any valid token from this server is accepted; there are no per-client scopes.
 - **Off until configured.** The code is already in the images. An API enforces tokens once `OAUTH_JWKS_URL` is set; probes and `/api/whoami` stay open.

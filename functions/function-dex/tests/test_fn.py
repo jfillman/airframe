@@ -2,7 +2,7 @@
 
 Prefers a real, in-process gRPC server implementing Dex's own DexServicer interface over
 mocking fn.create_dex_client - this exercises the real client stub, the real proto wire
-format, and the real async grpc.aio.insecure_channel path, only faking the one thing that's
+format, and the real async grpc.aio secure-channel path (mutual TLS, SEC-4), only faking the one thing that's
 actually external (the real Dex binary). See feedback_dont_mock_database-style guidance in
 this project: a mock of the exact call we're testing would hide a real wire-format bug the
 way a mocked DB hid a real migration bug elsewhere in this project's history.
@@ -10,7 +10,13 @@ way a mocked DB hid a real migration bug elsewhere in this project's history.
 
 import asyncio
 import base64
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 import grpc
 
@@ -20,6 +26,60 @@ from crossplane.function.proto.v1 import run_function_pb2 as fnv1
 from function import dex_api_pb2 as dexpb
 from function import dex_api_pb2_grpc as dexgrpc
 from function import fn
+
+
+class Pki:
+    """A throwaway CA, a server certificate for 127.0.0.1 and a client certificate, made with the
+    openssl CLI (no test dependency): the same three files cert-manager writes into a Secret."""
+
+    def __init__(self, root):
+        self.root = pathlib.Path(root)
+
+    def run(self, *args, stdin=None):
+        subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=self.root, input=stdin)
+
+    def make_ca(self, name):
+        self.run("req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", f"{name}.key", "-out", f"{name}.crt", "-subj", f"/CN={name}", "-days", "2", "-sha256")
+
+    def make_leaf(self, name, ca, usage, san=None):
+        self.run("req", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", f"{name}.key", "-out", f"{name}.csr", "-subj", f"/CN={name}")
+        ext = f"extendedKeyUsage={usage}\n" + (f"subjectAltName={san}\n" if san else "")
+        (self.root / f"{name}.ext").write_text(ext)
+        self.run("x509", "-req", "-in", f"{name}.csr", "-CA", f"{ca}.crt", "-CAkey", f"{ca}.key",
+                 "-CAcreateserial", "-out", f"{name}.crt", "-days", "2", "-sha256", "-extfile", f"{name}.ext")
+
+    def client_dir(self, dest, leaf="client", ca="ca"):
+        """A directory laid out like the mounted client Secret: tls.crt, tls.key, ca.crt."""
+        d = self.root / dest
+        d.mkdir(exist_ok=True)
+        shutil.copy(self.root / f"{leaf}.crt", d / "tls.crt")
+        shutil.copy(self.root / f"{leaf}.key", d / "tls.key")
+        shutil.copy(self.root / f"{ca}.crt", d / "ca.crt")
+        return d
+
+    def read(self, name):
+        return (self.root / name).read_bytes()
+
+
+PKI = None
+CLIENT_DIR = None
+
+
+def setUpModule():
+    global PKI, CLIENT_DIR  # noqa: PLW0603
+    PKI = Pki(tempfile.mkdtemp(prefix="function-dex-pki-"))
+    PKI.make_ca("ca")
+    PKI.make_ca("other-ca")
+    PKI.make_leaf("server", "ca", "serverAuth", san="IP:127.0.0.1")
+    PKI.make_leaf("client", "ca", "clientAuth")
+    PKI.make_leaf("rogue-client", "other-ca", "clientAuth")
+    CLIENT_DIR = PKI.client_dir("client-tls")
+
+
+def tearDownModule():
+    shutil.rmtree(PKI.root, ignore_errors=True)
 
 
 class FakeDexServicer(dexgrpc.DexServicer):
@@ -59,7 +119,13 @@ class FakeDexServer:
         self.servicer = FakeDexServicer()
         self.server = grpc.aio.server()
         dexgrpc.add_DexServicer_to_server(self.servicer, self.server)
-        self.port = self.server.add_insecure_port("127.0.0.1:0")
+        # Like Dex with tlsCert, tlsKey and tlsClientCA set: a client without a certificate the CA
+        # signed is refused at the handshake.
+        creds = grpc.ssl_server_credentials(
+            [(PKI.read("server.key"), PKI.read("server.crt"))],
+            root_certificates=PKI.read("ca.crt"), require_client_auth=True,
+        )
+        self.port = self.server.add_secure_port("127.0.0.1:0", creds)
         await self.server.start()
         return self
 
@@ -121,18 +187,84 @@ async def run_attach(server, observed=None, address=None, extra=None, namespace=
 class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         logging.configure(level=logging.Level.DISABLED)
+        patcher = mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(CLIENT_DIR)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     async def test_server_mode_renders_deployment_service_configmap_pvc_networkpolicy(self):
         req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
         rsp = await fn.FunctionRunner().RunFunction(req, None)
         names = set(rsp.desired.resources.keys())
-        self.assertEqual(names, {"config", "pvc", "deployment", "service", "networkpolicy"})
+        self.assertEqual(names, {"config", "pvc", "deployment", "service", "networkpolicy", "grpc-tls"})
         deploy = resource.struct_to_dict(rsp.desired.resources["deployment"].resource)
         self.assertEqual(deploy["kind"], "Deployment")
         self.assertEqual(deploy["spec"]["replicas"], 1)
         conditions = list(rsp.conditions)
         self.assertEqual(len(conditions), 1)
         self.assertEqual(conditions[0].reason, "DexServerProvisioning")  # no observed Deployment yet
+
+    async def test_server_mode_grpc_block_requires_a_client_certificate(self):
+        import yaml as _yaml
+
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        cm = resource.struct_to_dict(rsp.desired.resources["config"].resource)
+        grpc_block = _yaml.safe_load(cm["data"]["config.yaml"])["grpc"]
+        self.assertEqual(grpc_block, {
+            "addr": "0.0.0.0:5557",
+            "tlsCert": "/etc/dex-grpc-tls/tls.crt",
+            "tlsKey": "/etc/dex-grpc-tls/tls.key",
+            "tlsClientCA": "/etc/dex-grpc-tls/ca.crt",
+        })
+        # The paths are the Secret mounted read-only into the dex container.
+        deploy = resource.struct_to_dict(rsp.desired.resources["deployment"].resource)
+        pod = deploy["spec"]["template"]["spec"]
+        mount = next(m for m in pod["containers"][0]["volumeMounts"] if m["mountPath"] == "/etc/dex-grpc-tls")
+        self.assertTrue(mount["readOnly"])
+        volume = next(v for v in pod["volumes"] if v["name"] == mount["name"])
+        self.assertEqual(volume["secret"]["secretName"], "my-dex-grpc-tls")
+
+    async def test_server_mode_renders_a_cluster_ca_certificate_for_the_service_names(self):
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        cert = resource.struct_to_dict(rsp.desired.resources["grpc-tls"].resource)
+        self.assertEqual(cert["apiVersion"], "cert-manager.io/v1")
+        self.assertEqual(cert["kind"], "Certificate")
+        self.assertEqual(cert["metadata"]["namespace"], "app-x-dev")
+        spec = cert["spec"]
+        self.assertEqual(spec["secretName"], "my-dex-grpc-tls")
+        self.assertEqual(spec["issuerRef"], {"name": "hangar-cluster-ca", "kind": "ClusterIssuer", "group": "cert-manager.io"})
+        self.assertIn("my-dex.app-x-dev.svc.cluster.local", spec["dnsNames"])
+        self.assertEqual(spec["usages"], ["digital signature", "key encipherment", "server auth"])
+        # cert-manager's own Ready condition is what auto-ready judges, so it is not forced ready.
+        self.assertNotEqual(rsp.desired.resources["grpc-tls"].ready, fnv1.READY_TRUE)
+
+    async def test_server_pod_is_replaced_when_cert_manager_renews_the_grpc_certificate(self):
+        # Dex reads its gRPC certificate once, at start.
+        async def revision_annotation(observed_revision):
+            resources = {}
+            if observed_revision is not None:
+                resources["grpc-tls"] = fnv1.Resource(resource=resource.dict_to_struct(
+                    {"status": {"revision": observed_revision}}))
+            req = fnv1.RunFunctionRequest(observed=fnv1.State(
+                composite=fnv1.Resource(resource=xr("server")), resources=resources))
+            rsp = await fn.FunctionRunner().RunFunction(req, None)
+            deploy = resource.struct_to_dict(rsp.desired.resources["deployment"].resource)
+            return deploy["spec"]["template"]["metadata"]["annotations"][fn.GRPC_TLS_REVISION_ANNOTATION]
+
+        self.assertEqual(await revision_annotation(None), "0")
+        self.assertEqual(await revision_annotation(1), "1")
+        self.assertEqual(await revision_annotation(2), "2")
+
+    async def test_server_mode_gRPC_port_admits_only_function_dex_pods(self):
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server"))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        policy = resource.struct_to_dict(rsp.desired.resources["networkpolicy"].resource)
+        rule = next(r for r in policy["spec"]["ingress"] if r["ports"][0]["port"] == 5557)
+        self.assertEqual(rule["from"], [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "crossplane-system"}},
+            "podSelector": {"matchLabels": {"pkg.crossplane.io/function": "function-dex"}},
+        }])
 
     async def test_server_mode_marks_non_deployment_resources_explicitly_ready(self):
         # config/pvc/service/networkpolicy have no status.conditions for
@@ -190,7 +322,7 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
             "readOnlyRootFilesystem": True,
         })
         mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
-        self.assertEqual(set(mounts), {"/etc/dex", "/var/dex", "/tmp"})
+        self.assertEqual(set(mounts), {"/etc/dex", "/var/dex", "/tmp", "/etc/dex-grpc-tls"})
         self.assertTrue(mounts["/etc/dex"].get("readOnly"))
         self.assertFalse(mounts["/var/dex"].get("readOnly", False))
         volumes = {v["name"]: v for v in pod["volumes"]}
@@ -526,6 +658,71 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
             self.assertIn("storage down", rsp.conditions[0].message)
             self.assertNotIn("oauth-credentials", rsp.desired.resources)
+
+    async def test_attach_without_a_client_certificate_is_refused_by_the_server(self):
+        async with FakeDexServer() as server:
+            creds = grpc.ssl_channel_credentials(root_certificates=PKI.read("ca.crt"))  # no client identity
+            async with grpc.aio.secure_channel(server.address, creds) as channel:
+                with self.assertRaises(grpc.aio.AioRpcError) as caught:
+                    await dexgrpc.DexStub(channel).GetClient(dexpb.GetClientReq(id="x"), timeout=5)
+            self.assertEqual(caught.exception.code(), grpc.StatusCode.UNAVAILABLE)
+            self.assertEqual(server.servicer.created, {})
+
+    async def test_attach_with_a_certificate_from_another_ca_fails_closed(self):
+        async with FakeDexServer() as server:
+            rogue = PKI.client_dir("rogue-tls", leaf="rogue-client", ca="ca")  # trusts the server, but not signed by its CA
+            with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(rogue)}):
+                rsp = await run_attach(server)
+            self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
+            self.assertEqual(server.servicer.created, {})
+
+    async def test_attach_refuses_a_server_the_cluster_ca_did_not_sign(self):
+        async with FakeDexServer() as server:
+            other = PKI.client_dir("other-tls", ca="other-ca")  # client cert fine, but the server is not signed by other-ca
+            with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(other)}):
+                rsp = await run_attach(server)
+            self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
+
+    async def test_attach_reports_failure_when_the_client_certificate_is_not_mounted(self):
+        async with FakeDexServer() as server:
+            with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(PKI.root / "missing")}):
+                rsp = await run_attach(server)
+            self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
+            self.assertIn("ca.crt", rsp.conditions[0].message)
+            self.assertEqual(server.servicer.created, {})  # never falls back to a plaintext channel
+
+    async def test_attach_refuses_an_empty_client_certificate_file_before_reaching_grpc(self):
+        # grpc aborts the process on b"" (null pointer); an empty file must raise OSError first.
+        async with FakeDexServer() as server:
+            for name in ("tls.key", "tls.crt", "ca.crt"):
+                with self.subTest(empty=name):
+                    broken = PKI.client_dir(f"empty-{name}")
+                    (broken / name).write_bytes(b"")
+                    with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(broken)}):
+                        with mock.patch.object(fn.grpc, "ssl_channel_credentials") as creds:
+                            with self.assertRaises(OSError):
+                                fn.dex_channel_credentials()
+                            creds.assert_not_called()
+                        rsp = await run_attach(server)
+                    self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
+                    self.assertIn(name, rsp.conditions[0].message)
+                    self.assertEqual(server.servicer.created, {})
+
+    async def test_client_certificate_files_are_read_on_every_call(self):
+        # cert-manager renews the Secret in place; the next call must use the new files, no restart.
+        async with FakeDexServer() as server:
+            live = PKI.client_dir("live-tls")
+            with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(live)}):
+                first = await run_attach(server)
+                self.assertEqual(first.conditions[0].reason, "DexAttachReady")
+                shutil.copy(PKI.root / "rogue-client.crt", live / "tls.crt")  # "renewed" to a cert the CA did not sign
+                shutil.copy(PKI.root / "rogue-client.key", live / "tls.key")
+                rejected = await run_attach(server)
+                self.assertEqual(rejected.conditions[0].reason, "DexAttachFailed")
+                shutil.copy(PKI.root / "client.crt", live / "tls.crt")
+                shutil.copy(PKI.root / "client.key", live / "tls.key")
+                again = await run_attach(server)
+                self.assertEqual(again.conditions[0].reason, "DexAttachReady")
 
     async def test_attach_mode_reports_failure_when_the_server_is_unreachable(self):
         rsp = await run_attach(None, address="127.0.0.1:1")  # nothing listens here

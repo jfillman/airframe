@@ -691,6 +691,23 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
             self.assertIn("ca.crt", rsp.conditions[0].message)
             self.assertEqual(server.servicer.created, {})  # never falls back to a plaintext channel
 
+    async def test_attach_refuses_an_empty_client_certificate_file_before_reaching_grpc(self):
+        # grpc aborts the process on b"" (null pointer); an empty file must raise OSError first.
+        async with FakeDexServer() as server:
+            for name in ("tls.key", "tls.crt", "ca.crt"):
+                with self.subTest(empty=name):
+                    broken = PKI.client_dir(f"empty-{name}")
+                    (broken / name).write_bytes(b"")
+                    with mock.patch.dict(os.environ, {fn.CLIENT_TLS_DIR_ENV: str(broken)}):
+                        with mock.patch.object(fn.grpc, "ssl_channel_credentials") as creds:
+                            with self.assertRaises(OSError):
+                                fn.dex_channel_credentials()
+                            creds.assert_not_called()
+                        rsp = await run_attach(server)
+                    self.assertEqual(rsp.conditions[0].reason, "DexAttachFailed")
+                    self.assertIn(name, rsp.conditions[0].message)
+                    self.assertEqual(server.servicer.created, {})
+
     async def test_client_certificate_files_are_read_on_every_call(self):
         # cert-manager renews the Secret in place; the next call must use the new files, no restart.
         async with FakeDexServer() as server:

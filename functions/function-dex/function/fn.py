@@ -427,16 +427,19 @@ def dex_channel_credentials():
     call: cert-manager renews the Secret in place and the kubelet swaps the mounted files, so a
     renewal needs no restart. `ca.crt` verifies the server; tls.crt/tls.key are the client's
     identity. A missing or unreadable file raises OSError, which the caller reports as a failed
-    attach (never a silent insecure fallback)."""
+    attach (never a silent insecure fallback). An empty file is refused the same way: grpc turns
+    b"" into a null pointer and aborts the whole process instead of raising."""
     tls_dir = os.environ.get(CLIENT_TLS_DIR_ENV) or CLIENT_TLS_DEFAULT_DIR
 
     def read(name):
         with open(os.path.join(tls_dir, name), "rb") as f:
-            return f.read()
+            data = f.read()
+        if not data:
+            raise OSError(f"{name} is empty")
+        return data
 
-    return grpc.ssl_channel_credentials(
-        root_certificates=read("ca.crt"), private_key=read("tls.key"), certificate_chain=read("tls.crt"),
-    )
+    root, key, chain = read("ca.crt"), read("tls.key"), read("tls.crt")
+    return grpc.ssl_channel_credentials(root_certificates=root, private_key=key, certificate_chain=chain)
 
 
 def dex_channel(grpc_address):

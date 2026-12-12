@@ -1,21 +1,18 @@
-# Attached-tier Component XRD: a dedicated PostgreSQL database for one app environment,
-# backed by CloudNativePG (service-catalog-design.md, Round 2026-09-24). A `components:`
-# entry (`type: postgresql`) in an environment's values.yaml, rendered by
-# airframe-application's generic templates/attached/components.yaml.
+# PostgreSQL: a dedicated database for one application environment, backed by CloudNativePG. Requested
+# as a `components:` entry (`type: postgresql`) in an environment's values file; airframe-application's
+# templates/attached/components.yaml renders the XR.
 #
-# DEDICATED mode only: one CNPG `Cluster` per app-env, in the app's own namespace, the same
-# shape as Redis. Shared-tenant / attach mode is deliberately not here - it needs a
-# cross-namespace design (CNPG's Database/DatabaseRole reference their Cluster by name, so
-# they must live beside it, and a namespaced XR can only compose into its own namespace).
-# See the design doc before adding one; this schema leaves room for a future `mode`.
+# Dedicated only: one CNPG `Cluster` per app environment, in the app's own namespace. A shared mode
+# would need a cross-namespace design, because CNPG's Database and DatabaseRole must live beside their
+# Cluster and a namespaced XR composes only into its own namespace. The schema leaves room for a `mode`.
 #
-# The database and its owning role are created by the Cluster's own initdb bootstrap, with
-# the SAME name. That is load-bearing: the Cluster's pg_hba uses `samerole`, which lets a
-# role connect only to a database named for it.
+# The database and its owning role are created by the Cluster's initdb bootstrap with the SAME name.
+# That is load-bearing: the Cluster's pg_hba uses `samerole`, which lets a role connect only to the
+# database named for it.
 #
-# The app's credentials are CNPG's own `<name>-app` Secret (keys: username, password, host,
-# port, dbname, uri, jdbc-uri) in the app's namespace. Wiring it into the consuming app is
-# not built - same gap Redis documents.
+# The app's credentials are CNPG's own `<name>-app` Secret (keys username, password, host, port,
+# dbname, uri, jdbc-uri) in the app's namespace. An app reads them with env[].fromComponent; the
+# outputs are listed in xrds/postgresql.meta.yaml.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -31,7 +28,7 @@ spec:
     plural: postgresqls
     singular: postgresql
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind; this picks it for an XR that names none.
   defaultCompositionRef:
     name: postgresql.catalog.hangar.io
   versions:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render every Composition's fixtures and compare with its committed expectations (review C3).
+"""Render every Composition's fixtures and compare with its committed expectations.
 
 Each composition with an example/ directory declares its cases in example/cases.yaml:
 
@@ -17,7 +17,7 @@ Each composition with an example/ directory declares its cases in example/cases.
 
 Invariants checked on every case, whatever the expectation file says: every composed resource has an
 apiVersion and a kind, and a create-once RepositoryFile (managementPolicies without "Update") whose name
-is already in the XR's status.scaffold.done is never rendered again (the scaffold ledger, review C4; see
+is already in the XR's status.scaffold.done is never rendered again (the scaffold ledger; see
 compositions/_shared/render-github-resources/00-scaffold-done.yaml), and one that does render pins its
 crossplane.io/external-name and sets overwriteOnCreate: false (so a rebuild adopts, never rewrites).
 
@@ -33,7 +33,7 @@ Two renderers produce the same normalized output:
   crossplane render       when the `crossplane` CLI and a Docker daemon are present. Its Docker runtime
                           cannot pass function-auto-ready the --feature-gates flag the catalog's CEL
                           readiness rules need, and its Development runtime did not engage on a GitHub
-                          runner, so it is the cross-check, not the gate (it agreed on every case in #65).
+                          runner, so it is a local cross-check, not the gate.
                           AIRFRAME_RENDER_TARGETS=function-go-templating=127.0.0.1:9443,... points it at
                           running functions through the Development runtime where that works.
 Pick one with --renderer (auto prefers crossplane render when Docker is present); the output names which
@@ -95,11 +95,12 @@ def run_crossplane_render(comp_dir: Path, case: dict) -> dict:
     if not functions.exists():
         raise RenderError(f"{comp_dir.name}: example/functions.yaml is required for crossplane render")
     # crossplane render's Docker runtime pulls every function image on every run by default
-    # ("Always"); 42 cases × 2 images timed out on a cold CI runner. Reuse what is already local.
-    # AIRFRAME_RENDER_TARGETS="function-go-templating=127.0.0.1:9443,function-auto-ready=127.0.0.1:9444" (an IP, not localhost: on a runner localhost resolves to ::1 first and the dial hangs to the timeout)
+    # ("Always"), which times out across many cases; IfNotPresent reuses what is already local.
+    # AIRFRAME_RENDER_TARGETS="function-go-templating=127.0.0.1:9443,function-auto-ready=127.0.0.1:9444"
     # points crossplane render at functions already running (its Development runtime) instead of
-    # letting it start Docker containers: CI starts them itself so function-auto-ready can run with
+    # letting it start Docker containers, so function-auto-ready can run with
     # --feature-gates=CELHealthcheckCustomizations=true, which the Docker runtime cannot pass.
+    # Use an IP, not localhost: where localhost resolves to ::1 first, the dial hangs to the timeout.
     targets = dict(kv.split("=", 1) for kv in os.environ.get("AIRFRAME_RENDER_TARGETS", "").split(",") if "=" in kv)
     fdocs = []
     for d in yaml.safe_load_all(functions.read_text()):
@@ -286,17 +287,15 @@ def check_case(comp_dir: Path, case: dict, renderer: str, update: bool) -> list[
     if not expect.get("fatal") and fatal(rendered):
         problems.append(f"{case['name']}: unexpected fatal result: " + "; ".join(r["message"][:200] for r in rendered["results"] if "FATAL" in str(r.get("severity", "")).upper()))
     actual = normalize(rendered)
-    # Invariants no expectation file should ever be allowed to bless: a composed resource without
-    # apiVersion or kind cannot be applied (v0.3.128 shipped a RabbitmqCluster whose apiVersion a
-    # right-trimmed template comment had glued onto the previous line; the expectation recorded
-    # `apiVersion: null` and nobody read it).
+    # Invariants no expectation file may bless: a composed resource without apiVersion or kind
+    # cannot be applied (a right-trimmed template comment can glue apiVersion onto the line before
+    # it, and an expectation would record `apiVersion: null`).
     for r in actual["resources"]:
         for k in ("apiVersion", "kind"):
             if not r.get(k):
                 problems.append(f"{case['name']}: composed resource {r['name']!r} has no {k}")
-    # Scaffold ledger (review C4): a create-once RepositoryFile already recorded in the observed XR's
-    # status.scaffold.done must not be composed again - that is the whole point of the ledger, and it is
-    # what the 2026-09-23 canary loop would have tripped on had this check existed.
+    # Scaffold ledger: a create-once RepositoryFile already recorded in the observed XR's
+    # status.scaffold.done must not be composed again; that is the whole point of the ledger.
     xr_in = yaml.safe_load((comp_dir / "example" / case["xr"]).read_text()) or {}
     ledger = set((((xr_in.get("status") or {}).get("scaffold") or {}).get("done")) or [])
     for r in actual["resources"]:
@@ -306,7 +305,7 @@ def check_case(comp_dir: Path, case: dict, renderer: str, update: bool) -> list[
     # A create-once RepositoryFile rendered again (empty ledger after an XR recreate or cluster
     # rebuild) must adopt the existing GitHub file, never commit over it: a pinned external-name
     # (Observe finds the file) and overwriteOnCreate false (a Create against an existing file is
-    # refused). overwriteOnCreate true rewrote cicd.yaml/README.md in two repos on 2026-10-17.
+    # refused); overwriteOnCreate true would commit over a file the app team has since edited.
     for r in actual["resources"]:
         spec = r.get("spec") or {}
         pol = spec.get("managementPolicies") or []
@@ -334,8 +333,7 @@ def check_case(comp_dir: Path, case: dict, renderer: str, update: bool) -> list[
     if update:
         # Never bless a broken render: a fatal result, a missing apiVersion or a wrong condition
         # reason means the template is wrong, and an expectation written from it would record the
-        # bug as the desired behaviour (the first --update after the v0.3.128 trim bug did exactly
-        # that, writing `resources: []` over four files).
+        # bug as the desired behaviour.
         if problems:
             problems.append(f"{case['name']}: expectation NOT written (fix the problems above first)")
             return problems

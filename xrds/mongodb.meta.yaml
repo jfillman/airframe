@@ -1,8 +1,6 @@
-# Sidecar meta for the MongoDB component (SP-3, born A+ per AF-3's own contract from day one).
-# Verified against compositions/mongodb/templates/replicaset.yaml and the real MongoDB Controllers
-# for Kubernetes operator source (mongodb-community-operator/controllers/mongodb_users.go's own
-# connectionStringSecret field list: connectionString.standard, connectionString.standardSrv,
-# username, password) - not illustrative.
+# Sidecar for MongoDB (format in tools/sidecars.py). Outputs are keys of the `{name}-app` Secret the
+# operator writes (compositions/mongodb/templates/replicaset.yaml, connectionStringSecretName): username,
+# password, connectionString.standard and connectionString.standardSrv.
 kind: MongoDB
 role: component
 summary: A dedicated MongoDB replica set, one per application environment.
@@ -39,7 +37,7 @@ sources:
     from: {kind: MongoDBCommunity, name: "{name}"}
     note: The operator creates the headless <name>-svc Service for the replica set's StatefulSet.
 conditions:
-  # AF-6a: a custom ComponentReady condition, in addition to Crossplane's own generic Ready/Synced -
+  # ComponentReady, beside Crossplane's own Ready and Synced -
   # see compositions/mongodb/templates/status.yaml. Closed set, from the real operator's own three
   # phase values (mongodb-community-operator/api/v1/mongodbcommunity_types.go).
   - type: ComponentReady
@@ -68,5 +66,5 @@ verify:
       A replica-set member behind {name}-svc accepts a TCP connection on 27017, through kubectl port-forward, so it proves the server is listening, not that the app namespace's NetworkPolicy admits the app.
     run: {kind: tcp, service: "{name}-svc", port: 27017}
 agentNotes:
-  - "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. kind-prod pins spec.mongoVersion to 7.0 for a kernel bug."
+  - "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. A cluster on Linux kernel 6.19 to 7.0.13 pins spec.mongoVersion to 7.0 (MongoDB 8.0 crashes there)."
 owner: human

@@ -8,8 +8,8 @@
 #
 # Regexes are built from names, with `.` escaped: configure and write cover the app's own
 # queue prefix plus the exchanges it publishes to; read covers the prefix plus the exchanges
-# it consumes from. Tested live: with write on the queue prefix and read on the exchange an
-# app can declare, bind and consume its queue; it can neither publish to an exchange it only
+# it consumes from. With write on the queue prefix and read on the exchange an app can
+# declare, bind and consume its queue; it can neither publish to an exchange it only
 # consumes from nor read another app's queue.
 <<- $xr := .observed.composite.resource >>
 <<- $spec := $xr.spec >>
@@ -61,7 +61,7 @@ spec:
 ---
 <<- /* The Topology Operator makes a Permission's `userReference` target its controlling
        owner, which fails when Crossplane already controls the Permission ("already owned by
-       another controller", seen live). So refer to the user by name instead: the operator
+       another controller"). So refer to the user by name instead: the operator
        generates the username, so the Permission renders once the User's status has it. */ ->>
 <<- $username := "" >>
 <<- with (index (.observed.resources | default dict) "user") >>

@@ -1,28 +1,20 @@
-# Attached-tier Component XRD: Dex (SP-4, M2). A `components:` entry (`type: dex`) in an
-# environment's values.yaml, rendered by airframe-application's generic
-# templates/attached/components.yaml, same convention as redis/postgresql/rabbitmq/mongodb.
+# Dex: a shared OIDC issuer (mode: server) or a machine-to-machine OAuth2 client on one (mode: attach).
+# Requested as a `components:` entry (`type: dex`) in an environment's values file;
+# airframe-application's templates/attached/components.yaml renders the XR.
 #
-# Two modes, because the OIDC issuer is SHARED (like RabbitMQ's broker, unlike PostgreSQL/Redis/
-# MongoDB, which are dedicated per app-env) - flight-api and baggage-api validate tokens issued
-# by the same server, so they must trust the same issuer:
+# Two modes, because the issuer is SHARED (like RabbitMQ's broker): apps that validate each other's
+# tokens must trust the same server.
 #
-#   server  one Dex deployment (ghcr.io/dexidp/dex), sqlite storage on a small PVC, the
-#           client_credentials grant enabled server-wide (server/config.yaml's own
-#           oauth2.grantTypes). Lives in an InfraService's gitops repo (skyport-auth), the
-#           same shape RabbitMQ's broker mode uses.
-#   attach  a confidential OAuth2 client registered on an existing shared Dex server, for
-#           machine-to-machine auth (RFC 6749 client_credentials - no browser, no redirect,
-#           no interactive login). Real registration happens through Dex's own gRPC Admin
-#           API (api/v2, CreateClient) - not by hand-writing Dex's internal storage CRDs
-#           (verified against dexidp/dex's real source: the object name is an internal
-#           FNV-64 hash of the client ID with a nonstated encoding, not a stable interface -
-#           see hangar's project_sp4_oauth_dex_investigation.md memory) and not by patching a
-#           shared staticClients ConfigMap (an aggregation problem: independent attach XRs
-#           would fight over one object). function-dex-client (compositions/dex's pipeline)
-#           makes the live CreateClient call and writes the result to
-#           `<xr-name>-oauth-credentials`.
+#   server  one Dex Deployment with sqlite on a small PVC and the client_credentials grant enabled
+#           server-wide. Lives in an InfraService's gitops repo, the same shape as a RabbitMQ broker.
+#   attach  a confidential OAuth2 client registered on an existing server for the client_credentials
+#           grant (RFC 6749: no browser, no redirect). Registration goes through Dex's gRPC Admin API
+#           (api/v2 CreateClient), because Dex has no CRD for "a client": its storage objects are named
+#           by an internal hash of the client id, and a shared staticClients ConfigMap would have every
+#           attach XR writing one object. The result lands in `<xr-name>-oauth-credentials`.
 #
-# Needs ghcr.io/jfillman/function-dex-client installed as a Crossplane Function on the cluster.
+# compositions/dex runs one custom function for both modes, functions/function-dex, which must be
+# installed on the cluster as the Crossplane Function `function-dex`.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -38,7 +30,7 @@ spec:
     plural: dexes
     singular: dex
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind; this picks it for an XR that names none.
   defaultCompositionRef:
     name: dexes.catalog.hangar.io
   versions:

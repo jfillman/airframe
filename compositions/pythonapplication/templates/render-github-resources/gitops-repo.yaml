@@ -1,11 +1,6 @@
-# Empty, scaffolded gitops-<app-name> repo - identical mechanism to
-# nodejsapplication's own gitops-repo.yaml (straight port, not a redesign). Just a
-# README for now; the real <cluster>/<env>/values.yaml layout gets populated once
-# ApplicationEnvironment exists.
-#
-# crossplane.io/external-name below - same fix, same reasoning as src-repo.yaml's own
-# header: a cluster rebuild's fresh Repository MR has no external-name, so
-# provider-github tries to Create a repo that already exists on GitHub and 422s.
+# The app's gitops-<name> repo, created empty (a README) at onboarding. Each ApplicationEnvironment
+# later writes its own <cluster>/<env>/values.yaml here. The external-name is set up front so that after
+# a cluster rebuild the Repository adopts the existing repo instead of failing to create it.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $visibility := $spec.visibility >>
@@ -16,11 +11,7 @@ metadata:
   annotations:
     <<setResourceNameAnnotation "gitops-repo">>
     crossplane.io/external-name: <<printf "gitops-%s" $xrName>>
-# managementPolicies (no "Delete") - Tier 2 domain-rename finding: this Repository had no
-# managementPolicies at all (full "*" default), so deleting this XR would delete the real
-# GitHub repo, not just a Kubernetes object. See nodejsapplication/templates/render-github-
-# resources/src-repo.yaml's own header for the full writeup. Already live-patched on
-# kiac-dev ahead of this landing.
+# No "Delete": deleting the XR leaves the GitHub repo in place.
 spec:
   managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
   providerConfigRef:

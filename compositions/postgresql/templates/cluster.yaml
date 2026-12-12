@@ -8,6 +8,8 @@
 # writes the owner's generated password into the <xr>-app Secret. No password is generated
 # here (a template-generated one would change on every reconcile).
 #
+# size sets requests, limits and max_connections together (small 100, medium 200, large 400).
+#
 # pg_hba: CNPG orders it as its own fixed rules, then these, then its default allow-all
 # (host all all all scram-sha-256). First match wins, so `samerole` (a role reaches only the
 # database named for it) and the reject below beat that default. Tested on a real cluster:

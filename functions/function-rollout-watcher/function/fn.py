@@ -1,52 +1,24 @@
-"""function-rollout-watcher (extra-resources redesign).
+"""function-rollout-watcher: the RolloutWatch composition's only step.
 
-Second redesign of this function. The first (see git history / this repo's
-README) swapped the diagnosis agent for a thin HolmesGPT dispatch Job. This
-one swaps *how the Rollout is observed*.
+The airframe-application chart renders an app's Argo Rollout directly (Argo CD
+applies it, Crossplane never composes it) and, next to it, a RolloutWatch XR
+with the same name and namespace. For each reconcile this function:
+  1. Asks for the live Rollout as a required resource (match_name = the XR's
+     appName, same namespace) and reads its observed status.phase and
+     status.currentPodHash.
+  2. The first time the Rollout is Degraded or Error on a revision it has not
+     handled yet, composes a batch/v1 Job that hands the investigation to
+     HolmesGPT (functions/diagnosis-holmes-dispatch), and records the
+     revision, Job name and time in the XR's status.
 
-Originally this function watched a Rollout composed by step 1 of its own
-pipeline (function-go-templating, ported from the ai-rollout prototype). But
-the real deployment path that got built since — the `airframe-application` Helm
-chart, deployed per cluster by ArgoCD — never gives Crossplane a hand in
-creating the Rollout at all. There's no composed resource for this function
-to read.
+It runs on the cluster that hosts the Rollout. The GitOps and source repo
+coordinates are derived from spec.appName/cluster/env the same way
+ApplicationEnvironment lays out the repos (resolve_gitops_config,
+resolve_src_config); the GitHub owner comes from this cluster's registry record.
 
-So this function now runs alone in a single-step Composition pipeline (see
-compositions/rolloutwatch/composition.yaml), on a `RolloutWatch` XR that
-`airframe-application` renders unconditionally (same treatment as ServiceMonitor)
-alongside the real Rollout. It does exactly two things:
-  1. Requests the live, Helm-created Rollout as an extra/required resource
-     (matched by name + namespace — same name as this XR, same namespace,
-     airframe-application's own naming convention) and reads its *observed*
-     status from there.
-  2. The first time it's Degraded/Error for a given revision (tracked via
-     the XR's own status.lastDiagnosisRevision), composes a Kubernetes Job
-     that dispatches to HolmesGPT (see ../../diagnosis-holmes-dispatch) and
-     writes status back onto the XR.
-
-The Job (composed here) is a PLAIN native Kubernetes resource — Crossplane
-v2 supports composing arbitrary native resources directly for a namespaced
-XR. The Rollout is never composed at all now, only read.
-
-This runs per cluster (wherever the app it's watching is actually deployed),
-not centralized — see idp/docs/service-catalog-design.md §0's tier-locality
-design. Because of that, this function can no longer look up gitops/src repo
-coordinates from a per-XR annotation the way the ai-rollout-derived version
-did (that mechanism assumed a single shared repo of manifests and was never
-wired to the real system). Instead it derives them deterministically from
-spec.appName/cluster/env, mirroring exactly what ApplicationEnvironment's own
-Composition already computes for the same app (see
-resolve_gitops_config/resolve_src_config below) — no live cross-cluster
-lookup needed, no extra annotations for a developer to remember.
-
-NOTE ON SDK ERGONOMICS: this follows the patterns shown in the official
-"Write a Composition Function in Python" guide
-(https://docs.crossplane.io/latest/guides/write-a-composition-function-in-python/).
-Struct-like fields support dict-style `[]` read access; desired
-resource/composite fields are mutated via `.update(dict)` rather than direct
-assignment. If your installed `crossplane-function-sdk-python` version
-differs slightly, check `crossplane.function.resource` / `response` for the
-current exact API.
+Struct-like protobuf fields are read with [] (see safe_get) and desired
+resources are written with .update(dict), as in Crossplane's Python function
+guide.
 """
 
 import datetime
@@ -88,16 +60,12 @@ def safe_get(d, *keys, default=None):
 
 
 def resolve_gitops_config(app_name, cluster, env, cfg, registry_owner=""):
-    """Return the deterministic GitOps manifest-repo coordinates for app_name.
+    """Return the GitOps manifest-repo coordinates for app_name.
 
-    Matches exactly what ApplicationEnvironment's own Composition computes when it
-    bootstraps this same app's <cluster>/<env>/values.yaml (see
-    compositions/applicationenvironment's render-github-resources step) —
-    owner is the platform's fixed GitHub owner (cfg.gitopsOwner can override
-    it, but every real onboarding uses the default), repo is always
-    `gitops-<appName>`, base branch is always "main" (NodeJSApplication scaffolds
-    every gitops-<appName> repo with a main branch and never offers another),
-    and the manifest path is always <cluster>/<env>/values.yaml.
+    The same layout ApplicationEnvironment writes: repo gitops-<appName>, base
+    branch main (cfg.gitopsBaseBranch overrides it), manifest
+    <cluster>/<env>/values.yaml. The owner is cfg.gitopsOwner when set,
+    otherwise the cluster registry's scmOwner.
     """
     owner = safe_get(cfg, "gitopsOwner", default="") or registry_owner
     return {
@@ -109,13 +77,10 @@ def resolve_gitops_config(app_name, cluster, env, cfg, registry_owner=""):
 
 
 def resolve_src_config(app_name, gitops):
-    """Return the app's own source repo coordinates.
+    """Return the app's source repo coordinates.
 
-    Same owner/base branch as the GitOps repo
-    (NodeJSApplication always creates both under the same platform owner),
-    named after the app itself (not gitops-<appName>), root path (this
-    platform's NodeJSApplication scaffold is always a single-app monorepo —
-    there's no polyrepo/subdirectory case in the real system to resolve).
+    Same owner and base branch as the GitOps repo, repo named after the app,
+    source at the repo root.
     """
     return {
         "owner": gitops["owner"],
@@ -128,14 +93,9 @@ def resolve_src_config(app_name, gitops):
 def build_diagnosis_service_account():
     """The `diagnosis-dispatch` ServiceAccount the diagnosis Job runs as.
 
-    Real bug caught live on kind-prod: neither this function nor the original
-    ai-rollout-derived Composition it was extracted from ever actually
-    created this ServiceAccount anywhere - the Job's pod spec just assumed it
-    existed, and the first real dispatch on kind-prod failed with
-    "serviceaccount diagnosis-dispatch not found". Composed unconditionally
-    (every reconcile, not just when a diagnosis Job is about to be dispatched)
-    so it's always there by the time it's needed. Carries zero RBAC grants -
-    see build_diagnosis_job's own docstring for why.
+    Composed on every reconcile, not only when a Job is dispatched, so it
+    already exists when one is. It carries no RBAC grants: the Job only makes
+    an HTTP call (see build_diagnosis_job).
     """
     return {
         "apiVersion": "v1",
@@ -184,29 +144,18 @@ def recently_dispatched(prev_status, now=None):
 def build_diagnosis_job(  # noqa: PLR0913 - a flat builder over the resolved config
     job_name, xr_namespace, diagnosis_image, xr_name, gitops, src, notifications
 ):
-    """A plain, native batch/v1 Job — no provider-kubernetes wrapping needed.
+    """The diagnosis Job: a plain batch/v1 Job, composed directly for the namespaced XR.
 
-    kind-dev redesign: this Job no longer runs its own Claude tool-use loop.
-    It dispatches the investigation to an already-running, shared HolmesGPT
-    service (see diagnosis-holmes-dispatch/dispatch.py) instead. Two real
-    consequences worth keeping visible here, not just in the dispatcher's own
-    docs: no ANTHROPIC_API_KEY / GITHUB_PERSONAL_ACCESS_TOKEN env vars at all
-    (Holmes holds its own standing credentials, this Job holds none), and the
-    ServiceAccount below carries zero RBAC grants — the dispatcher makes one
-    HTTP call, it never touches the Kubernetes API directly.
+    The Job makes one HTTP call to the cluster's HolmesGPT service
+    (diagnosis-holmes-dispatch/dispatch.py). It holds no model or GitHub
+    credentials (Holmes has its own) and its ServiceAccount has no RBAC grants.
 
-    notifications (2026-08-19): dict with an optional "slack" key ({"channel":
-    str}), already resolved from the XR's own spec.notifications by the caller -
-    this function only builds env vars from it, no XR/spec knowledge here. The
-    webhook URL itself is deliberately never passed as a plain value - it's a
-    credential, sourced via secretKeyRef from notify-secrets (airframe-application's
-    chart renders that ExternalSecret whenever notifications.slack.enabled is
-    set - see charts/airframe-application/templates/config/notify-external-secret.yaml).
-    Job creation still succeeds even if that Secret hasn't synced yet (unlike the
-    ServiceAccount case above, a secretKeyRef env var only blocks the *container*
-    from starting, with a clear "secret not found" pod event - not resource
-    creation itself) - see diagnosis-holmes-dispatch/notify.py for how a missing
-    key degrades to a logged skip rather than crashing the whole dispatch.
+    notifications is the XR's spec.notifications, resolved by the caller; only
+    a "slack" key ({"channel": str}) is used. The webhook URL is a credential, so
+    it is never a plain value: it comes from the notify-secrets Secret, which the
+    chart's notify-external-secret.yaml syncs when notifications.slack.enabled is
+    set. The secretKeyRef is optional, so a Secret that has not synced yet does
+    not stop the Job; notify.py then logs that Slack was skipped.
     """
     env = [
         {"name": "ROLLOUT_NAME", "value": xr_name},
@@ -260,9 +209,8 @@ def build_diagnosis_job(  # noqa: PLR0913 - a flat builder over the resolved con
                         {
                             "name": "diagnosis-holmes-dispatch",
                             "image": diagnosis_image,
-                            # IfNotPresent so kubelet uses whatever image was
-                            # `kind load docker-image`'d onto the node rather
-                            # than trying (and failing) to pull it.
+                            # The image is pinned by tag in the Composition's
+                            # diagnosisJobImage, so a cached copy is the same image.
                             "imagePullPolicy": "IfNotPresent",
                             "env": env,
                             "resources": {
@@ -304,32 +252,21 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             cfg, "diagnosisJobImage", default="diagnosis-job:latest"
         )
 
-        # Always compose the diagnosis Job's ServiceAccount, whether or not a
-        # diagnosis is happening this reconcile - see build_diagnosis_service_account's
-        # own docstring.
-        #
-        # Explicit ready=True: a plain ServiceAccount has no status.conditions
-        # for Crossplane's default readiness auto-detection to find, so
-        # without this the XR's Ready condition sticks at False ("Unready
-        # resources: diagnosis-dispatch-sa") forever, even though the
-        # ServiceAccount is created successfully. Caught live on kind-prod -
-        # RolloutWatch stuck Ready=False since generation 1, which ArgoCD's
-        # health check surfaces as the Application sitting in Progressing.
+        # Always compose the diagnosis Job's ServiceAccount (see
+        # build_diagnosis_service_account). Marked ready explicitly: a
+        # ServiceAccount has no Ready condition, so otherwise the XR would stay
+        # Ready=False ("Unready resources: diagnosis-dispatch-sa") and Argo CD
+        # would show the app's Application as Progressing.
         rsp.desired.resources["diagnosis-dispatch-sa"].resource.update(
             build_diagnosis_service_account()
         )
         rsp.desired.resources["diagnosis-dispatch-sa"].ready = fnv1.READY_TRUE
 
-        # --- Watch the observed (live) Rollout status ---
-        # airframe-application's Helm chart renders the real Rollout directly
-        # (never through this Composition) with the same name as this XR and
-        # in the same namespace — see charts/airframe-application/templates/
-        # workload/rollout.yaml. Always declare this requirement every
-        # reconcile (not just once) — Crossplane treats requirements as
-        # stable once they stop changing between calls, and the first
-        # reconcile after this XR is created won't have req.required_resources
-        # populated yet, same "not found yet, retry next reconcile" shape
-        # already used elsewhere in this catalog for extra-resources lookups.
+        # --- The live Rollout ---
+        # The chart renders it with the same name and namespace as this XR.
+        # Declare the requirement on every reconcile: Crossplane calls the
+        # function again until the requirements stop changing, and on the first
+        # call the Rollout is not in the request yet, so phase is None.
         response.require_resources(
             rsp,
             ROLLOUT_REQUIREMENT_NAME,
@@ -366,16 +303,10 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
         prev_status = safe_get(xr, "status", default={}) or {}
         last_handled_revision = safe_get(prev_status, "lastDiagnosisRevision")
 
-        # Only carry forward the specific keys this function owns — never
-        # `dict(prev_status)` wholesale. prev_status is a live protobuf Struct
-        # wrapping the XR's *entire* previous status, including
-        # Crossplane-managed `conditions` we have no business rewriting.
-        # Materializing it in full via dict() forces protobuf to read every
-        # nested field, and any condition with a field serialized as JSON
-        # `null` (e.g. an absent `message`) raises "ValueError: Value not
-        # set" from google.protobuf's Struct.__getitem__ — a bare dict()
-        # call has no key to pass through safe_get's try/except, so it isn't
-        # protected the way every other field read in this file is.
+        # Carry forward only the keys this function owns, never
+        # dict(prev_status): the Struct also holds Crossplane's conditions, and
+        # materializing it reads every nested field, so a JSON null in a
+        # condition raises "ValueError: Value not set" outside safe_get.
         new_status = {
             k: v
             for k, v in {
@@ -386,9 +317,9 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             }.items()
             if v is not None
         }
-        # C10 (review 2026-10-08): a Normal event only when the observed phase
-        # changes. One per reconcile gave a single RolloutWatch an event count
-        # of 6857 on dev, burying the Warning events (dispatches) that matter.
+        # A Normal event only when the observed phase changes (and on the first
+        # observation). One per reconcile buries the Warning events for
+        # dispatches under thousands of identical ones.
         phase_changed = bool(phase) and phase != safe_get(prev_status, "rolloutPhase")
         if phase:
             new_status["rolloutPhase"] = phase
@@ -443,23 +374,10 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                 "dispatched diagnosis job", job=job_name, revision=revision, phase=phase
             )
         elif phase and phase not in DEGRADED_PHASES:
-            # Recovered (or was never degraded). Stop declaring the prior
-            # diagnosis Job — a native composed resource is pruned by
-            # Crossplane the instant a function stops including its key in
-            # the response — and clear the tracking fields so a *future*
-            # degradation, even a flap back to this same revision, dispatches
-            # a fresh diagnosis instead of being silently suppressed by
-            # lastDiagnosisRevision still matching.
-            #
-            # Real bug this fixes, caught live on kind-dev: the old code kept
-            # re-declaring the Job's bare identity (no `spec`, see the
-            # comment in the branch below for why) forever, on every
-            # reconcile, regardless of the Rollout's current phase. If that
-            # Job was ever deleted out-of-band (GC, manual cleanup, a cluster
-            # rebuild), Crossplane tried to re-create it from that spec-less
-            # manifest and failed required-field validation every time —
-            # pinning the XR's Synced/Ready conditions to False forever, even
-            # though status.rolloutPhase correctly showed Healthy.
+            # Recovered (or never degraded). Stop declaring the prior
+            # diagnosis Job, so Crossplane prunes it, and clear the tracking
+            # fields so a later degradation, even back to this same revision,
+            # dispatches a fresh diagnosis.
             if last_handled_revision or safe_get(prev_status, "lastDiagnosisJob"):
                 new_status.pop("lastDiagnosisRevision", None)
                 new_status.pop("lastDiagnosisJob", None)
@@ -481,18 +399,14 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             # the response, and there is no "Observe/Create only" management policy
             # for it like the old provider-kubernetes Object wrapper had.
             #
-            # Declare the FULL Job (rebuilt from the same inputs, so byte-identical
-            # to what was created), never a spec-less identity. Crossplane applies
+            # Declare the FULL Job (rebuilt from the same inputs, so identical to
+            # what was created), never a spec-less identity. Crossplane applies
             # composed resources with server-side apply under one field manager, and
-            # SSA REMOVES any field that manager owned but omits from a later apply.
-            # The Job's spec.template is owned by that manager from creation, so a
-            # spec-less re-declaration deletes it from the merged object and the
-            # apiserver rejects the result ("Job ... is invalid:
-            # spec.template.spec.containers: Required value") on every reconcile,
-            # pinning the XR at Synced=False for as long as the Rollout stays Degraded
-            # (seen live on kiac-dev's flight-api-pr-9 with the Job present, not just
-            # when it had vanished). Re-applying identical values is a no-op even
-            # though Job.spec.template is immutable.
+            # SSA removes any field that manager owned but omits from a later apply,
+            # so a spec-less declaration strips spec.template and the apiserver
+            # rejects every reconcile ("spec.template.spec.containers: Required
+            # value"). Re-applying identical values is a no-op even though
+            # Job.spec.template is immutable.
             #
             # ONLY when that Job actually exists (observed) or was dispatched
             # moments ago. Re-declaring one that has since been removed

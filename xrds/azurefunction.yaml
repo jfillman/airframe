@@ -2,9 +2,10 @@
 # Azure Container Apps. Same reasoning as LambdaFunction's header: no ports, replicas, Rollout
 # or Helm chart, so the application XRDs' parameters do not apply.
 #
-# BRING YOUR OWN APP. Glidepath's azure-container-apps target only updates an existing
-# Container App's image; nothing here creates the resource group, the Container Apps environment
-# or the app. Create them first (a function app hosted on Container Apps), then onboard.
+# Glidepath's azure-container-apps target only updates an existing Container App's image. With
+# spec.target.enabled: true this XR composes an AzureContainerAppTarget that creates the resource
+# group, the Container Apps environment and the app. Otherwise they must exist before the first
+# deploy, for example as a stand-alone AzureContainerAppTarget XR.
 #
 # Deploys through the existing azure-container-apps target rather than a new azure-functions
 # one: a function app on Container Apps is a Container App, updated with
@@ -13,7 +14,7 @@
 # amd64 only: Microsoft's Functions base images have no arm64 variant, so the starter
 # cicd.yaml sets build.platforms: [amd64].
 #
-# No gitops-<app> repo; see LambdaFunction's header for why and for the TektonCICD caveat.
+# No gitops-<app> repo; see LambdaFunction's header for why.
 # The Component should carry hangar.io/service-class: function and
 # hangar.io/deploy-target: azure-container-apps (tower docs/service-classes.md); Tower also
 # infers both from the kind:azurefunction tag.
@@ -33,7 +34,7 @@ spec:
     plural: azurefunctions
     singular: azurefunction
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: azurefunctions.catalog.hangar.io
   versions:

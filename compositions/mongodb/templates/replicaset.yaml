@@ -1,20 +1,15 @@
-# Wraps MongoDB Controllers for Kubernetes' `mongodbcommunity.mongodb.com/v1 MongoDBCommunity` CRD -
-# see xrds/mongodb.yaml's own header for why this CRD and not a from-scratch controller.
+# Wraps MCK's `mongodbcommunity.mongodb.com/v1 MongoDBCommunity` CRD (see xrds/mongodb.yaml's header).
 #
-# `connectionStringSecretName` is set explicitly to `<xr>-app`, matching CNPG's own `<name>-app`
-# naming convention for its equivalent output Secret - one canonical "the app's own credentials"
-# name per component type family, not a name the operator would otherwise pick on its own. The
-# operator creates and owns this Secret itself once it reads the input password Secret
-# (templates/password.yaml); nothing here renders it directly.
+# `connectionStringSecretName` is `<xr>-app`, the same name CNPG gives its credentials Secret, so every
+# dedicated database hands the app `<name>-app`. The operator creates and owns that Secret once it has
+# read the input password Secret (templates/password.yaml); nothing here renders it.
 #
-# mongod image defaults to quay.io/mongodb/mongodb-community-server:8.0.32-ubi8 (multi-arch: amd64 +
-# arm64, verified against the real Quay registry), overridable per XR via spec.mongoVersion - kind-prod
-# pins 7.0.x because MongoDB 8.0 crashes on Linux kernel 6.19..7.0.13 (SERVER-121912).
+# The mongod image is quay.io/mongodb/mongodb-community-server:<spec.mongoVersion>-ubi8, default
+# 8.0.32 (multi-arch, amd64 + arm64). A cluster on Linux kernel 6.19 to 7.0.13 pins 7.0.x through
+# spec.mongoVersion, because MongoDB 8.0 crashes there (SERVER-121912).
 #
-# Readiness: function-auto-ready only trusts a Ready condition, which neither the MongoDBCommunity
-# (it only has status.phase) nor a Role/RoleBinding ever has, so each is marked ready explicitly -
-# the replica set when phase is Running, the RBAC objects on existence - otherwise the XR sticks at
-# Ready=False ("Unready resources: appdb-role, appdb-rolebinding, and replicaset").
+# Readiness: the MongoDBCommunity has only status.phase and the Role/RoleBinding have no status, so
+# their readiness is a CEL rule in the shared readiness context (00-readiness-context.yaml).
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
 <<- $spec := .observed.composite.resource.spec >>
@@ -59,16 +54,14 @@ spec:
       connectionStringSecretName: <<printf "%s-app" $xrName>>
   statefulSet:
     spec:
-      # C11 (review 2026-10-08): the operator's default agent readiness probe has a 1s timeout, and its
-      # readiness script routinely takes longer on a busy node: 3384 Unhealthy warnings in one hour on
-      # kind-prod's bag-db-0 without the pod ever being unready for real (failureThreshold is 40). 5s keeps
-      # the probe meaningful and stops the event flood. The operator merges this into its own container spec
-      # by name, so only timeoutSeconds changes.
+      # The operator's default agent readiness probe has a 1s timeout, and its readiness script often
+      # takes longer on a busy node, flooding Unhealthy events without the pod ever being unready for
+      # real (failureThreshold is 40). 5s keeps the probe meaningful. The operator merges this into its
+      # own container spec by name, so only timeoutSeconds changes.
       #
-      # CPU requests (2026-10-29): the operator's defaults reserve 500m for each container, a full core per member,
-      # while an idle dev replica set uses ~50m in all. On hangar-dev's single node that reservation helped push
-      # requests to 99% and left builds Pending. mongod requests 100m and the agent 50m; the limits and memory are
-      # the operator's own defaults, restated so the whole resources block is ours.
+      # CPU requests: the operator's defaults reserve 500m per container, a full core per member, while
+      # an idle dev replica set uses about 50m in all. mongod requests 100m and the agent 50m; the limits
+      # and memory are the operator's own defaults, restated so the whole resources block is ours.
       template:
         spec:
           containers:

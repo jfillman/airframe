@@ -1,4 +1,4 @@
-# Sidecar contract for ApplicationEnvironment (review A3; format in tools/sidecars.py). Checked against
+# Sidecar contract for ApplicationEnvironment (format in tools/sidecars.py). Checked against
 # compositions/applicationenvironment/ renders by tools/test_sidecars.py.
 kind: ApplicationEnvironment
 role: environment
@@ -31,10 +31,10 @@ conditions:
   reasons:
   - reason: ClusterEligible
     status: 'True'
-    meaning: spec.cluster is in the cluster registry with a tenants repo; files are composed.
+    meaning: spec.cluster's registry record is type upper with crossplaneReady true; files are composed.
   - reason: ClusterNotEligible
     status: 'False'
-    meaning: spec.cluster is missing from the registry or not eligible; nothing is composed.
+    meaning: spec.cluster is missing from the registry, is a dev cluster, or is not crossplaneReady; nothing is composed.
 - type: AppResolved
   reasons:
   - reason: AppResolved

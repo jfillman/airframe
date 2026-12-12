@@ -1,74 +1,19 @@
-# protection.crossplane.io/v1beta1 Usage - the real Crossplane primitive for the
-# twice-confirmed AppProject/Application deletion-ordering bug (idp/docs/
-# service-catalog-design.md §0 "Where Crossplane runs across a multi-cluster fleet"):
-# pruning NodeJSApplication's own AppProject/tenant onboarding before this env's
-# dependent ArgoCD Application finishes its own finalizer permanently stuck that
-# Application. The design doc originally called for a homegrown extra-resources
-# lookup on NodeJSApplication's own Composition (query for remaining
-# ApplicationEnvironment XRs, refuse deletion if any exist) - superseded here once
-# `kubectl api-resources` confirmed Crossplane itself ships a real primitive for
-# exactly this: protection.crossplane.io/v1beta1 Usage (NOT the deprecated
-# apiextensions.crossplane.io one - `kubectl explain` on that older kind warns to
-# migrate), enforced by a live `crossplane-no-usages` admission webhook already
-# installed with this cluster's Crossplane (nothing new to deploy). Native mechanism
-# over a hand-rolled one: a clean, immediate admission-time rejection on `kubectl
-# delete nodejsapplication` while any Usage still references it, not a finalizer
-# hang - and needs ZERO changes to NodeJSApplication's own Composition/XRD, since the
-# webhook + Usage controller do all the work purely by watching Usage objects,
-# regardless of what composed them.
+# A protection.crossplane.io/v1beta1 Usage that blocks deleting the app (spec.of) while this
+# environment exists. Crossplane's admission webhook refuses the delete, so the app, AppProject and
+# all, cannot be torn down while an environment still deploys from it.
 #
-# spec.of targets the parent app by $appName (spec.appName - see
-# xrds/applicationenvironment.yaml's own field description for why trusting the NAME
-# here is safe even though it's otherwise "labeling/audit only, no live existence
-# check" - only for the RepositoryFile writes elsewhere in this template, which
-# already fail loudly and separately if $appName doesn't resolve to a real
-# gitops-<appName> repo). The KIND is no longer hardcoded NodeJSApplication - $appKind
-# comes from 00-app-kind-gate.yaml's own ExtraResources lookup, resolving to whichever
-# of NodeJSApplication/SpringBootApplication actually exists by that name (see that
-# file's header for why the hardcoded version broke SpringBootApplication envs).
+# Kind and group come from 00-app-kind-gate.yaml; the Usage renders once the app has resolved and is
+# then kept through a transient empty lookup ($renderUsage).
 #
-# apiVersion is $appGroup (also from 00-app-kind-gate.yaml), not a hardcoded
-# catalog.hangar.io literal - Tier 2 domain rename (memory
-# project_tier2_domain_rename_plan.md): apps migrate to catalog.hangar.io one at a
-# time, so this Usage must point at whichever group the real app currently lives
-# under, or deletion protection silently stops matching the moment that app
-# migrates (same failure class 00-app-kind-gate.yaml's header documents for the
-# hardcoded-kind version of this bug).
+# Not behind the $clusterOk gate: the environment references its app whether or not its cluster is
+# eligible, so the app is protected either way.
 #
-# spec.of.resourceRef carries NO namespace (2026-10-20): NodeJSApplication and
-# ApplicationEnvironment are always onboarded into the same namespace by this catalog's
-# convention (see both XRDs' own headers), and this Usage lands in the XR's namespace like
-# every other namespaced composed resource here, so the app is implicitly in the Usage's own
-# namespace. An explicit `of.resourceRef.namespace` is NOT harmless: Crossplane's Usage CRD
-# (protection.crossplane.io/v1beta1, CEL) treats any explicit `of` namespace as cross-namespace
-# and refuses it without `spec.by` - "cross-namespace "spec.of" is not allowed without "spec.by"
-# resource". Once `by` was dropped (v0.3.157, below) every ApplicationEnvironment on hangar-dev
-# went Synced: False / "Unsynced resources: app-usage" with that event (the pre-existing Usages,
-# created with `by`, kept protecting; only the re-apply failed). Verified with a server dry run:
-# the same Usage without the namespace is accepted, with it refused.
+# of.resourceRef has no namespace: the Usage lands in the XR's namespace, which is the app's, and
+# Crossplane's Usage CRD refuses an explicit `of` namespace without `by` ("cross-namespace spec.of
+# is not allowed without spec.by").
 #
-# Deliberately NOT wrapped in the $clusterOk gate every other resource in this directory
-# is (see 00-cluster-gate.yaml). "This env references this app" (spec.appName) is true
-# from XR creation regardless of whether the target cluster passed the registry gate -
-# gating this on $clusterOk would let an ApplicationEnvironment targeting an
-# unready/unregistered cluster exist with zero deletion protection on its parent app,
-# reopening exactly the bug this resource exists to close.
-#
-# It IS gated on $renderUsage from 00-app-kind-gate.yaml (2026-10-08, review finding
-# C6): the Usage renders once spec.appName has resolved to a real app kind, and keeps
-# rendering with the kind and group read back from the observed Usage even if a later
-# lookup comes back empty, so a transient flap never drops protection. Only an app that
-# has never resolved gets no Usage - and then there is nothing to protect; the status
-# step says so (AppResolved: False / AppNotFound) instead of the old silent
-# "Unready resources: app-usage" from a Usage aimed at a NodeJSApplication that was
-# never there.
-#
-# replayDeletion: true - defensive backstop for the race between this Usage's own
-# creation and the Usage controller labeling NodeJSApplication crossplane.io/in-use
-# (the label crossplane-no-usages' objectSelector keys off): if `kubectl delete
-# nodejsapplication` somehow lands in that narrow window before the label is set, this
-# replays the deletion attempt automatically once the last blocking Usage is actually
-# gone, instead of leaving it needing a manual re-delete.
+# replayDeletion: true retries an app delete that raced the Usage controller's in-use label, once
+# the last Usage is gone.
 <<- if $renderUsage >>
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
@@ -82,14 +27,10 @@ spec:
     kind: <<$appKind>>
     resourceRef:
       name: <<$appName>>
-  # No `by` (airframe#111's finding, 2026-10-19): `by` used to be this ApplicationEnvironment itself. Crossplane's
-  # Usage controller holds a composed Usage until its `by` is gone, and this Usage carries the XR's controller ownerRef
-  # with blockOwnerDeletion, so any foreground delete of the XR (Argo CD's default prune) deadlocked: the XR waited
-  # for the Usage, the Usage for the XR. That is the "twice-confirmed, then not reproduced" deletion deadlock in
-  # gitops-cluster-*/02-argocd-apps/xr-requests/applicationset.yaml. Without `by` the Usage still blocks deleting the
-  # app while this environment exists, and is released as the environment's own delete reaches it; nothing composed
-  # here needs the app to outlive that (the files it wrote are in other repos, and the env cluster's Application is
-  # removed by that cluster's Argo CD on its own schedule either way).
+  # No `by`: a composed Usage is held until its `by` is gone, and this Usage carries the XR's
+  # controller ownerRef with blockOwnerDeletion, so naming the XR as `by` deadlocked any foreground
+  # delete of the XR (Argo CD's default prune). Without it the Usage still blocks deleting the app
+  # and is released as the environment's own delete reaches it.
   reason: <<printf "ApplicationEnvironment %s references %s %s via spec.appName - blocks app deletion until every referencing env is gone (idp/docs/service-catalog-design.md §0)" $xrName $appKind $appName | toJson>>
   replayDeletion: true
 <<- end >>

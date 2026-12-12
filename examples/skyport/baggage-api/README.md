@@ -5,7 +5,7 @@ Skyport baggage handling: consumes flights.events from the broker and re-routes 
 Consumes `flights.events` from the shared Skyport broker (`flight.#`, queue `baggage.flight-events`).
 The concourse letter of a flight's gate picks its carousel (A=1, B=2, C=3, ...). When a `GATE_CHANGED`
 event arrives the flight's bags are re-routed to the new gate's carousel and the move is recorded.
-State persists in MongoDB (Skyport phase 3), via the `bag-db` MongoDB component.
+State persists in MongoDB, via the `bag-db` MongoDB component.
 
 | Endpoint | Purpose |
 |---|---|

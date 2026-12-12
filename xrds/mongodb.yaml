@@ -1,22 +1,13 @@
-# Fourth real Component XRD - Item 7 Sequencing step 5 (service-catalog-design.md), Round
-# 2026-09-17's own correction: `crossplane-contrib/provider-mongodbatlas` only covers MongoDB Atlas
-# (the managed cloud service), nothing native covers a self-hosted mongod. Real exception, same shape
-# as Infisical was: compose the upstream operator's own CRD instead of a from-scratch controller.
+# MongoDB: a dedicated replica set for one application environment. Requested as a `components:` entry
+# (`type: mongodb`) in an environment's values file; airframe-application's
+# templates/attached/components.yaml renders the XR.
 #
-# That upstream project (`mongodb/mongodb-kubernetes-operator`, "MongoDB Community Kubernetes
-# Operator") is itself DEPRECATED as of this build (verified against the real GitHub repo, not
-# memory - archived, redirects to `mongodb/mongodb-kubernetes`, the unified "MongoDB Controllers for
-# Kubernetes" (MCK) project, v1.12.0 at build time). MCK preserves the exact same
-# `mongodbcommunity.mongodb.com/v1 MongoDBCommunity` CRD the original design named - only the
-# operator that reconciles it changed, confirmed against MCK's own community-operator-migration.md
-# ("no functional changes... only a better and unified experience"). This XRD wraps that CRD.
+# Composes the `mongodbcommunity.mongodb.com/v1 MongoDBCommunity` CRD, reconciled by MongoDB
+# Controllers for Kubernetes (MCK). No Crossplane provider covers a self-hosted mongod
+# (provider-mongodbatlas is Atlas only), so the operator's CRD is the interface.
 #
-# DEDICATED mode only, matching Redis and PostgreSQL's own precedent (this catalog's real deviation
-# from Item 7's original Shared-tenant-for-Mongo proposal, the same way PostgreSQL ended up Dedicated
-# instead of the Shared-tenant plan first written down - see xrds/postgresql.yaml's own header). One
-# MongoDBCommunity replica set per app-env, in the app's own namespace.
-#
-# apiextensions.crossplane.io/v2, scope: Namespaced - matches every other XRD in this catalog.
+# Dedicated only: one replica set per app environment, in the app's own namespace, the same shape as
+# Redis and PostgreSQL.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -32,7 +23,7 @@ spec:
     plural: mongodbs
     singular: mongodb
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind; this picks it for an XR that names none.
   defaultCompositionRef:
     name: mongodb.catalog.hangar.io
   versions:

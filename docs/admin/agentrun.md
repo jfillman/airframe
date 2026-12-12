@@ -5,9 +5,10 @@ Autopilot's tool gateway, creates it through the Kubernetes API in `autopilot-ru
 the one Airframe kind that is not requested from git, because a run lives for minutes and no person reviews it
 (Autopilot design, "Durable writes are commits; ephemeral runs are direct requests").
 
-**Status: installed on hangar-dev.** The copy-test passed on 2026-10-28 ([results](agentrun-copy-test.md#results-2026-10-28)),
-and the XRD and Composition ship through `airframe-service-catalog` on clusters rendered with `components.autopilot`.
-Nothing creates runs yet: Clearance (AP-A2) is not deployed.
+**Status: installed on hangar-dev.** The XRD and Composition ship through `airframe-service-catalog` on clusters
+rendered with `components.autopilot`, and the copy-test passed ([results](agentrun-copy-test.md#results-2026-10-28)).
+The client is the Autopilot gateway: it creates and deletes runs through its Role in `autopilot-runs` (the autopilot
+repo's `src/autopilot/kube_runs.py`).
 
 ## What a run gets
 
@@ -19,10 +20,15 @@ Nothing creates runs yet: Clearance (AP-A2) is not deployed.
 | Identity | projected tokens for the gateway (audience `autopilot`) and the model proxy (`model-proxy`) only, never a key |
 | The runtime contract | `HANGAR_RUN_ID`, `_TASK_ID`, `_SESSION_ID`, `_AGENT`, `_EXPIRES_AT`, `_LIMITS` (`spec.limits`: the budgets and, since Autopilot A-7, `tools`, the session's grant the runtime narrows its tool offer to), `_INPUT`, `_OUTPUT_DIR`, `_WORKSPACE`, `AUTOPILOT_URL` (the gateway's MCP URL), `MODEL_PROXY_URL`; `/workspace`, `/run/output`, tokens under `/var/run/hangar` (`autopilot-token`, `model-proxy-token`) |
 
-## Naming the gateway (R-10b)
+## Naming the gateway
 
-The Composition input `gateway_service` (function default and shared Composition: `autopilot-gateway`, with `clearance_selector` and `model_proxy_selector` on the label `app.kubernetes.io/name: autopilot-gateway`) is the gateway's Service name. A run receives
-`AUTOPILOT_URL` and one projected gateway token, `autopilot-token` (audience `autopilot`); the gateway accepts that audience (`AUTOPILOT_RUN_AUDIENCES`). R-10b rendered `CLEARANCE_URL` and a `clearance`-audience token beside them for runtime images older than R-10b; R-10e removed both, so a run on such an image (runtime-v0.1.3 and older) cannot reach the gateway until it is re-pinned. The model proxy's names are unchanged.
+The Composition input `gateway_service` (`autopilot-gateway` in the function and the shared Composition) is the
+gateway's Service name. The shared Composition sets `clearance_selector` and `model_proxy_selector` to the gateway pod's
+label, `app.kubernetes.io/name: autopilot-gateway`; the function's own default for `model_proxy_selector` is still
+`app.kubernetes.io/name: model-proxy`, so a Composition that leaves it out allows a pod nothing labels. A run receives
+`AUTOPILOT_URL` and one projected gateway token, `autopilot-token` (audience `autopilot`); the gateway accepts that
+audience (`AUTOPILOT_RUN_AUDIENCES`). A runtime image that still expects `CLEARANCE_URL` (runtime-v0.1.3 and older)
+cannot reach the gateway; re-pin it. The model proxy keeps its own Service name (`model-proxy`), audience and token.
 
 ## Guardrails
 

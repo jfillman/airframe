@@ -1,4 +1,4 @@
-"""AF-1b: the contract bundle. One generated JSON artifact, contract/airframe-contract.json, that
+"""The contract bundle. One generated JSON artifact, contract/airframe-contract.json, that
 answers "what can I do with Airframe" without reading any source file - the chart schema, every XRD's
 shape and summary, and every component's real outputs, all in one place, all derived from the same
 files the chart/validator themselves use (values.schema.json, xrds/*.yaml, xrds/*.meta.yaml). Nothing

@@ -1,51 +1,30 @@
-# Real Crossplane extra-resources lookup against the cluster registry
-# (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-# the first actual use of this mechanism in this catalog, confirmed against
-# function-go-templating v0.12.3's own docs rather than assumed: a `kind:
-# ExtraResources` meta-resource below asks Crossplane's core to fetch a named
-# ConfigMap from the LOCAL cluster (the dev cluster, where this Composition's own Crossplane
-# runs - matches Bootstrap-tier's centralized-on-dev design, no cross-cluster read
-# needed for the gate itself). Standard two-pass behavior: the reconcile that first
-# adds this requirement won't see data yet (.extraResources empty) - $clusterOk stays
-# false, same "not found yet, retry next reconcile" shape already used for
-# AppResolved/CicdOnboarded, not a new failure mode.
+# The cluster-registry gate, and the variables every later file in this step uses.
 #
-# $clusterOk/$appName/$env/$cluster/$xrName/$gitopsRepoUrl/$appRepoUrl/$tenantsRepo/
-# $configMapGenerator are all declared once here, not redeclared per file below - Go
-# template variables
-# declared at this (unindented) scope persist for the rest of this template's
-# execution across the --- separators, confirmed by this catalog's existing pattern
-# of one big concatenated template per pipeline step (build-composition.sh).
+# An ExtraResources requirement asks Crossplane for the registry ConfigMap named spec.cluster in
+# crossplane-system on this (dev) cluster; charts/cluster-registry renders those ConfigMaps from the
+# fleet's clusters.yaml. $clusterOk is true only for a record with type: upper and
+# crossplaneReady: "true". On the first reconcile the requirement has not been fetched yet, so
+# $clusterOk is false and the next reconcile retries; every resource behind the gate is declared
+# without Delete, so this normal false window never deletes a file.
 #
-# gitopsRepoUrl/appRepoUrl are bare (no .git suffix) - changed 2026-08-18, was
-# .git-suffixed before. See nodejsapplication's own cicd-identity-yaml.yaml header
-# for the full reasoning: PaC matches a Repository CR's spec.url against GitHub's
-# webhook payload URL with an exact string compare, and that payload never has .git,
-# so any .git-suffixed copy of these URLs breaks PaC matching wherever it's used.
-# ArgoCD's own consumers of these values (tenant-appprojects' AppProject sourceRepos,
-# the lower-env tier's live repoURL) are expected to tolerate the bare form fine -
-# ArgoCD normalizes .git away when comparing repo URLs - live-verified as part of
-# this same change (see gitops-cluster-dev-tenants/README.md's own Status section for
-# the result), not just assumed from ArgoCD's docs.
+# Variables declared here at the top level ($xrName, $appName, $env, $cluster, $appType,
+# $gitopsRepo, $tenantsRepo, $platformOwner, $gitopsRepoUrl, $appRepoUrl, $configMapGenerator,
+# $clearanceGate, $chart, $clusterType, $clusterOk) stay in scope for the rest of the step, across
+# the --- separators: tools/build-compositions concatenates the step's files into one template.
 #
-# Deliberately ONE YAML document in this file, not two - $clusterOk is computed from
-# .extraResources (a fixed input available from the start of this template's
-# execution, regardless of where in the text the ExtraResources requirement below is
-# declared) entirely via template actions with no literal output, BEFORE the
-# ExtraResources document itself. A second, separately `---`-delimited "document"
-# containing only template actions would render to a blank/empty YAML document once
-# executed - untested whether function-go-templating tolerates that, not worth
-# risking when computing everything up front avoids the question entirely.
+# Repo URLs are bare (no .git suffix): Pipelines-as-Code matches a Repository's URL against the
+# webhook payload, which never has one.
+#
+# One YAML document only: the variables are computed from .extraResources with no output before the
+# ExtraResources document, so this file never renders an empty document.
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $spec := .observed.composite.resource.spec >>
 <<- $appName := $spec.appName >>
 <<- $env := $spec.env >>
 <<- $cluster := $spec.cluster >>
 <<- $tenantsRepo := printf "gitops-cluster-%s-tenants" $cluster >>
-<<- /* An InfraService's deploy repo is gitops-infra-<name> (no source repo exists, so the same repo
-       is also its "app" repo), unlike an app's gitops-<name>. spec.appType says which; default app.
-       Hard-coding gitops-<name> wrote an infra service's values.yaml to a repo that doesn't exist
-       (seen live: gitops-skyport-broker instead of gitops-infra-skyport-broker). */ ->>
+<<- /* An InfraService's deploy repo is gitops-infra-<name> (it has no source repo, so the same repo
+       is also its "app" repo), unlike an app's gitops-<name>. spec.appType says which; default app. */ ->>
 <<- $appType := $spec.appType | default "app" >>
 <<- $gitopsRepo := printf "gitops-%s" $appName >>
 <<- if eq $appType "infra" >>
@@ -60,7 +39,7 @@
 <<- $clusterOk := false >>
 <<- $clusterType := "" >>
 <<- $crossplaneReady := "" >>
-<<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
+<<- /* scmOwner: the GitHub user or organization the fleet's repos live under, from the registry
        record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
        without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
        owner-dependent objects fall back to what they already observe or wait. */ ->>

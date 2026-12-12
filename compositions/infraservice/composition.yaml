@@ -3,18 +3,12 @@
 # templates/cicd-onboarding-status/*.yaml instead, then run ./build-composition.sh to
 # regenerate this file.
 #
-# Two function-go-templating steps, not one (compositions/nodejsapplication's own
-# pattern, copied here): render-infra-resources composes the real provider-github
-# managed resources plus the composed TektonCICD child, cicd-onboarding-status
-# patches the XR's own status afterward to proxy DevClusterReady/CicdOnboarded from
-# that child. Both share the ONE already-installed function-go-templating Function
-# via source: Inline - registering a second Function package pointing at the same
-# reference corrupted Crossplane's shared dependency-lock graph cluster-wide, a real
-# bug hit live building the SLO Composition (see compositions/slo/build-composition.sh's
-# own header) - never repeat that here.
-#
-# Delimiters: << >> instead of Go's default {{ }}, matching every other Composition
-# in this catalog.
+# Three steps: render-infra-resources (function-go-templating) composes
+# the gitops-infra repo and its files, the SecretStore request and the TektonCICD child;
+# detect-ready (function-auto-ready) marks composed resources ready; cicd-onboarding-status
+# (function-go-templating) copies the child's conditions onto the InfraService. Both templating steps use
+# the one installed function-go-templating Function with source: Inline. Templates use << >> delimiters,
+# as every Airframe composition does.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -34,13 +28,9 @@ spec:
         source: Inline
         inline:
           template: |
-            # Real Crossplane extra-resources lookup against the cluster registry
-            # (gitops-cluster-dev/00-bootstrap/cluster-registry/, service-catalog-design.md §0) -
-            # moved verbatim (mechanism unchanged) from nodejsapplication's own
-            # 00-devcluster-gate.yaml. See that file's own comments for the full "why" behind
-            # each piece ($tenantsRepo as registry data not a hardcoded literal, the
-            # single-YAML-document structure, etc.) - not re-explained here since the mechanism
-            # is identical, just reused for a different XRD.
+            # The cluster-registry lookup for spec.devCluster, a copy of the app stacks' shared partial
+            # compositions/_shared/render-github-resources/00-devcluster-gate.yaml (see its header). It defines
+            # $xrName, $spec, $devCluster, $clusterOk, $tenantsRepo and $scmOwner for the files after it.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $devCluster := $spec.devCluster >>
@@ -51,7 +41,7 @@ spec:
             <<- $clusterType := "" >>
             <<- $cicdReady := "" >>
             <<- $tenantsRepo := "" >>
-            <<- /* scmOwner (2026-10-16): the GitHub user or organization the fleet's repos live under, from the registry
+            <<- /* scmOwner: the GitHub user or organization the fleet's repos live under, from the registry
                    record (charts/cluster-registry renders it from clusters.yaml's scm.owner). Never a literal here. A record
                    without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
                    owner-dependent objects fall back to what they already observe or wait. */ ->>
@@ -86,18 +76,16 @@ spec:
             # every create-once RepositoryFile (managementPolicies without "Update") this XR has already seen
             # reach Ready. zz-scaffold-ledger.yaml (same directory) writes it; a create-once document wraps itself
             # in `if not (has "<its name>" $scaffoldDone)` so it stops being composed once it is in the ledger,
-            # and Crossplane then deletes the managed resource - with no "Delete" policy the GitHub file stays.
-            # "Scaffold once, reconcile never": the file is real developer source after that first write, so
-            # there is nothing for the provider to observe every poll, and a later composition change to the
-            # template (or to the resource's identity fields) cannot touch an already-scaffolded repo.
+            # and Crossplane then deletes the managed resource. With no "Delete" policy the GitHub file stays.
+            # "Scaffold once, reconcile never": after that first write the file is developer source, the provider
+            # has nothing to poll, and a later change to the template cannot touch an already-scaffolded repo.
             #
-            # Why a ledger and not "compose until observed Ready, then stop": that was tried (2026-09-23 canary)
-            # and loops - stop composing, Crossplane deletes the MR, the next reconcile observes nothing and
-            # cannot tell "already scaffolded" from "brand new", so it creates again. The ledger is the durable
-            # memory. It lives in XR status (declared in the XRD, so the API server keeps it), is re-emitted on
-            # every reconcile as (observed ledger) UNION (create-once files observed Ready now), and a file is
-            # only dropped from the render on the reconcile AFTER it entered the ledger - so the ledger write
-            # always lands before the managed resource goes away.
+            # Why a ledger and not "compose until observed Ready, then stop": a resource that is no longer
+            # rendered is deleted, and the next reconcile cannot tell "already scaffolded" from "brand new", so it
+            # creates it again, in a loop. The ledger is the durable memory. It lives in XR status (declared in the
+            # XRD, so the API server keeps it), is re-emitted on every reconcile as (observed ledger) UNION
+            # (create-once files observed Ready now), and a file leaves the render only on the reconcile AFTER it
+            # entered the ledger, so the ledger write always lands before the managed resource goes away.
             #
             # XR recreate or cluster rebuild (XR status lost): the ledger is empty, so every scaffold file is
             # composed again. Two settings on every create-once document make that write-free:
@@ -106,48 +94,24 @@ spec:
             #   - overwriteOnCreate: false, so if Create is ever reached against an existing file (no
             #     external-name, or a misread observe) terraform-provider-github refuses ("refusing to
             #     overwrite existing file") and the MR stays Ready: False instead of committing the template.
-            # The adopted file is Ready, enters the ledger, and retires again two reconciles later. Verified on
-            # kiac-dev 2026-10-17 with provider-upjet-github v0.20.0-2.g7530c3d: pinned + false adopted an
-            # existing cicd.yaml (Ready, blob SHA unchanged); unpinned + false failed with the refusal, no commit.
-            # Before 2026-10-17 the gitops README, infraservice cicd.yaml stub, app cicd.yaml and AppEnv
-            # values.yaml still had overwriteOnCreate: true (and the first two no external-name): moving the
-            # skyport-auth/broker InfraServices to new namespaces rewrote cicd.yaml and README.md in both
-            # gitops-infra-skyport-* repos (78419e9, 67e02a8). Do not reintroduce true on a create-once file.
+            # The adopted file is Ready, enters the ledger, and retires again two reconciles later.
+            # tools/test_compositions.py fails any rendered create-once RepositoryFile without both settings.
             # Cost: a repo created with autoInit already has GitHub's README.md, so README scaffolds adopt that
-            # stub on a brand-new repo and their template content is never committed.
+            # stub on a brand-new repo and their template content is never committed (known-gaps #7).
             <<- $scaffoldDone := dig "status" "scaffold" "done" list .observed.composite.resource >>
             <<- if not $scaffoldDone >><<- $scaffoldDone = list >><<- end >>
             ---
-            # Commits a trivial, zero-stage cicd.yaml into gitops-infra-<name> (the SAME repo
-            # gitops-repo.yaml just scaffolded) - not a real CI/CD pipeline declaration, this
-            # service has no source code to build. Exists purely to satisfy a real structural
-            # requirement of glidepath-control-plane's tenant-onboarding-applicationset.yaml:
-            # its ArgoCD Application always declares a source pointed at
-            # platformIdentity.appRepoUrl and reads $appsrc/cicd.yaml as a Helm valueFiles entry
-            # - that source has to resolve to a real repo with a real file at that path, or the
-            # whole Application fails to generate manifests at all (repo/file not found), not
-            # just degrade gracefully. There is no way to omit that source conditionally via
-            # ArgoCD ApplicationSet's own goTemplate substitution (confirmed against that
-            # file's own documented limit - see xrds/infraservice.yaml's header for the
-            # citation), so tekton-cicd-child.yaml (this same directory) points
-            # spec.appRepoUrl at gitops-infra-<name> itself rather than at a separate,
-            # nonexistent src repo.
+            # A zero-stage cicd.yaml in gitops-infra-<name>, the same repo gitops-repo.yaml creates. The service has
+            # no source to build; the file exists because Glidepath's tenant-onboarding ApplicationSet always reads
+            # $appsrc/cicd.yaml from platformIdentity.appRepoUrl as a Helm value file, and the Application fails to
+            # render if that file is missing. An ApplicationSet can't drop the source for one tenant, so
+            # tekton-cicd-child.yaml points appRepoUrl at this repo.
             #
-            # `apiVersion`/`kind`/`build.agent` are the only fields schemas/cicd.schema.json
-            # actually requires (verified against that file directly, not assumed) - `build`
-            # itself is otherwise inert since no stage in `pipelines` ever references it, and
-            # `pipelines` is deliberately omitted entirely so the chart's own values.yaml
-            # default (`pipelines: {}` - zero declared flows) applies, which is exactly what
-            # makes every stage-gated template in glidepath-app (deploy-rbac, release-
-            # application, testkube, pipelines-as-code/repository's OWN trigger wiring, ...)
-            # render nothing for this tenant. `build.agent: nodejs-20` is an arbitrary valid
-            # enum member, never actually used (no build stage ever runs) - schema validity is
-            # the only reason it's here.
+            # apiVersion, kind and build.agent are the only fields Glidepath's cicd.schema.json requires; build.agent
+            # is never used. pipelines is omitted, so the chart's default (no flows) applies and every stage-gated
+            # glidepath-app template renders nothing for this tenant.
             #
-            # Not gated on $clusterOk (unlike cicd-identity-yaml.yaml/secretstore-xr.yaml) -
-            # same reasoning as gitops-repo.yaml (this same directory), which this file always
-            # follows: neither commits into $tenantsRepo or needs any devCluster registry data
-            # to resolve, so there's nothing for the gate to actually protect here.
+            # Not gated on $clusterOk: it writes only into this service's own repo and needs no registry data.
             <<- if not (has "cicd-yaml-stub" $scaffoldDone) >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile
@@ -179,19 +143,10 @@ spec:
 
             <<- end >>
             ---
-            # The ONE repo InfraService creates - gitops-infra-<name>, serving a dual role
-            # unique to this XRD (see xrds/infraservice.yaml's own header for the full
-            # reasoning): it's both the real deploy-target repo (its own
-            # <cluster>/<env>/values.yaml per environment, exactly like any app's own
-            # gitops-<appName> repo) AND the technical anchor for cicd-yaml-stub.yaml's trivial
-            # cicd.yaml, which is what lets tenant-onboarding-applicationset.yaml's own
-            # structurally-required $appsrc source resolve to something real instead of a
-            # nonexistent src repo.
-            #
-            # Otherwise a straight copy of nodejsapplication's own gitops-repo.yaml - same
-            # crossplane.io/external-name fix (a cluster rebuild's fresh Repository MR has no
-            # external-name, so provider-github tries to Create a repo that already exists on
-            # GitHub and 422s), same reasoning.
+            # The one repo an InfraService creates, gitops-infra-<name>. It holds each environment's
+            # <cluster>/<env>/values.yaml, like an app's gitops-<name> repo, and also the zero-stage cicd.yaml
+            # (cicd-yaml-stub.yaml) that Glidepath's tenant onboarding reads. The external-name is set up front so
+            # that after a cluster rebuild the Repository adopts the existing repo instead of failing to create it.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $spec := .observed.composite.resource.spec >>
             <<- $visibility := $spec.visibility >>
@@ -203,11 +158,7 @@ spec:
               annotations:
                 <<setResourceNameAnnotation "gitops-repo">>
                 crossplane.io/external-name: <<printf "gitops-infra-%s" $xrName>>
-            # managementPolicies (no "Delete") - Tier 2 domain-rename finding: this Repository had no
-            # managementPolicies at all (full "*" default), so deleting this XR would delete the real
-            # GitHub repo, not just a Kubernetes object. See nodejsapplication/templates/render-github-
-            # resources/src-repo.yaml's own header for the full writeup. Already live-patched on
-            # kiac-dev ahead of this landing.
+            # No "Delete": deleting the XR leaves the GitHub repo in place.
             spec:
               managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
               providerConfigRef:
@@ -267,12 +218,10 @@ spec:
 
             <<- end >>
             ---
-            # Straight copy of nodejsapplication's own secretstore-xr.yaml - same mechanism,
-            # same reasoning (see that file's own header for the full history). A standalone
-            # infra service is exactly as entitled to its own (service, cluster)-scoped
-            # Infisical project/ClusterSecretStore as any app - e.g. a standalone Postgres
-            # needs somewhere to keep its own admin credentials before any consuming app's
-            # ExternalSecret can reference them.
+            # The same request the app stacks make (compositions/_shared/render-github-resources/
+            # secretstore-xr.yaml), kept as InfraService's own copy. An InfraService gets its own
+            # (service, cluster)-scoped Infisical project and ClusterSecretStore like any app, so a
+            # standalone Postgres has somewhere to keep its admin credentials before any app reads them.
             <<- if $clusterOk >>
             apiVersion: repo.github.m.upbound.io/v1alpha1
             kind: RepositoryFile
@@ -301,38 +250,14 @@ spec:
                 commitMessage: <<printf "Onboard %s: add tenants/%s/xr-requests/secretstore.yaml" $xrName $xrName | toJson>>
             <<- end >>
             ---
-            # Composes a TektonCICD child XR directly, same pattern as
-            # nodejsapplication's own tekton-cicd-child.yaml - see that file's own header for
-            # why this is a direct composed child, not a GitOps xr-requests commit (TektonCICD
-            # only calls the GitHub API, cluster-agnostic, no cross-cluster-credential
-            # blocker).
+            # Composes the TektonCICD child XR directly, like the app stacks' shared tekton-cicd-child.yaml (see its
+            # header for why it is a direct child and why its apiVersion follows the observed child).
             #
-            # type: infra, registerPipelinesAsCode: false - the two fields tektoncicd.yaml
-            # gained specifically for this XRD (2026-09-18). Every other Bootstrap-tier caller
-            # (NodeJSApplication/SpringBootApplication/GoApplication/PythonApplication) omits
-            # both and keeps today's "app"/true defaults; InfraService is the first (and so
-            # far only) caller that sets them explicitly.
+            # type: infra and registerPipelinesAsCode: false: the service has no source to build, so TektonCICD
+            # registers no Pipelines-as-Code repository. The app stacks omit both and get the defaults (app, true).
             #
-            # gitopsRepoUrl == appRepoUrl, both pointing at gitops-infra-<name> - unlike a real
-            # app (separate src and gitops repos), InfraService has exactly one repo, playing
-            # both roles. See cicd-yaml-stub.yaml (this same directory) and
-            # xrds/infraservice.yaml's own header for why appRepoUrl has to point at a real,
-            # existing repo at all even though this service has no source code to build.
-            # apiVersion is STICKY to whatever group this app's child already has (Tier 2 domain rename, memory
-            # project_tier2_domain_rename_plan.md): an existing child keeps the apiVersion it was created with,
-            # a brand-new one (nothing observed yet) is created under catalog.hangar.io.
-            #
-            # Why not a plain literal: Crossplane treats apiVersion as part of a composed resource's identity, so
-            # flipping a literal orphans the existing child and spawns an unready duplicate that fights it over the
-            # same external files (hit live 2026-09-30 across all 8 apps, airframe#30). Sticky means deploying this
-            # changes nothing for an existing app. Same observed-pinning pattern as src-repo.yaml's scaffoldFile.
-            #
-            # Explicit override: the annotation hangar.io/tektoncicd-group on THIS XR (value "hangar"; "idp" was removed in Phase C)
-            # wins over sticky. Migrating one app = set it to "hangar" in the app's xr-request (git), then delete the
-            # old-group child once the new one exists; the new child adopts the same files (the RepositoryFile
-            # children have no Delete policy, so the real files survive). Deleting the child ALONE does not flip an
-            # app: sticky is computed from the observed child, and the parent re-rendered the old group from a stale
-            # view of it within the same second (hit live on skyport-auth, 2026-09-30) - hence the override.
+            # gitopsRepoUrl and appRepoUrl are both gitops-infra-<name>: an InfraService has one repo playing both roles
+            # (see cicd-yaml-stub.yaml and xrds/infraservice.yaml for why appRepoUrl must name a real repo).
             <<- $obsTektonCicd := index (.observed.resources | default dict) "tektoncicd" | default dict >>
             <<- $tektonCicdApiVersion := dig "resource" "apiVersion" "catalog.hangar.io/v1alpha1" $obsTektonCicd >>
             <<- $tektonCicdGroupOverride := dig "metadata" "annotations" "hangar.io/tektoncicd-group" "" .observed.composite.resource >>
@@ -406,14 +331,11 @@ spec:
         source: Inline
         inline:
           template: |
-            # Proxies DevClusterReady/CicdOnboarded straight from the composed TektonCICD
-            # child's own status.conditions onto this XR's status - identical mechanism to
-            # nodejsapplication's own copy of this file (see that file's own header for the
-            # full explanation). "CicdOnboarded" is a slightly misleading name for an infra
-            # service with no CI/CD pipeline, but it's the same real underlying signal (has
-            # tenants/<name>/identity.yaml been committed and picked up) every other
-            # Bootstrap-tier XRD already exposes under this name - kept as-is rather than
-            # inventing an infra-specific condition name for the same fact.
+            # Copies DevClusterReady and CicdOnboarded from the composed TektonCICD child onto this XR, or a False
+            # placeholder until the child reports them. The same logic as the app stacks' shared
+            # compositions/_shared/cicd-onboarding-status/status.yaml, without the cloud-target condition.
+            # CicdOnboarded here means the same as for an app: tenants/<name>/identity.yaml is committed and the
+            # dev cluster's tenant ApplicationSet has picked it up, even though no pipeline runs.
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $allObserved := .observed.resources | default dict >>
             <<- $childRes := index $allObserved "tektoncicd" | default dict >>

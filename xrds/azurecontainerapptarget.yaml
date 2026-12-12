@@ -1,4 +1,4 @@
-# Cloud-target XRD (2026-10-08): the minimum Azure infrastructure Glidepath's `deploy.target:
+# Cloud-target XRD: the minimum Azure infrastructure Glidepath's `deploy.target:
 # azure-container-apps` needs to exist before an app can deploy - deploy-azure-container-apps.yaml
 # only runs `az containerapp update --image` against an EXISTING Container App, so the resource
 # group, the Container Apps environment and the app itself (with external ingress on the port the
@@ -6,8 +6,8 @@
 # image is the Azure Functions base image, which serves HTTP triggers on port 80 inside a plain
 # Container App (the smoke app was verified that way).
 #
-# Stand-alone and disposable, requested as its own XR in tenants/<app>/xr-requests/. Not composed
-# by any app XRD. By default it creates its own resource group, so deleting the XR removes
+# Disposable, requested as its own XR in tenants/<app>/xr-requests/, or composed as <app>-target
+# by an AzureFunction with spec.target.enabled: true. It creates its own resource group, so deleting the XR removes
 # everything Azure-side in one cascade. The Container App is composed WITHOUT the Update management
 # policy: Glidepath changes its image on every deploy and Crossplane must never revert that to
 # the placeholder.
@@ -33,7 +33,7 @@ spec:
     plural: azurecontainerapptargets
     singular: azurecontainerapptarget
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: azurecontainerapptargets.catalog.hangar.io
   versions:

@@ -36,7 +36,7 @@ Read-only. Steps, after the implicit `xr-synced` check:
 - Edit `compositions/secretstore/templates/`, never the inline blocks in `composition.yaml`: `python3 tools/build-compositions secretstore` splices them.
 - `python3 tools/test_compositions.py --update secretstore` regenerates `example/expected/`; review that diff like code, it is the behaviour change.
 - `python3 tools/test_sidecars.py` fails if a template change breaks a name this sidecar promises.
-- Credentials never pass through the function pipeline: provider-kubernetes Objects copy the reviewer token and the universal-auth client secret server-side (references.patchesFrom). Keep it that way (review C2).
-- Kubernetes auth on the Infisical-hosting cluster, universal auth elsewhere; the cluster registry decides, not the spec. Infisical's URL and org id come only from the registry (infisicalUrl, infisicalOrgId, rendered from clusters.yaml's top-level infisical: block, review C9); a record without them fails the render fatally, which leaves every composed object as it is. Never hard-code them in a template.
+- Credentials never pass through the function pipeline: provider-kubernetes Objects copy the reviewer token and the universal-auth client secret server-side (references.patchesFrom). Keep it that way.
+- Kubernetes auth on the Infisical-hosting cluster, universal auth elsewhere; the cluster registry decides, not the spec. Infisical's URL and org id come only from the registry (infisicalUrl, infisicalOrgId, rendered from clusters.yaml's top-level infisical: block); a record without them fails the render fatally, which leaves every composed object as it is. Never hard-code them in a template.
 
 Contract: `tools/airframe-capabilities verify secretstore`; schema: `xrds/secretstore.yaml`.

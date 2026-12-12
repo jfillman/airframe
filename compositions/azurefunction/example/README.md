@@ -14,7 +14,3 @@ Crossplane core binary from source and use `--crossplane-binary` with a function
 
 These fixtures only exercise template logic; they never call GitHub, and the composed TektonCICD
 child is rendered spec-only.
-
-**Open question these fixtures cannot answer:** TektonCICD requires `gitopsRepoUrl`, and this
-Composition does not create a gitops repo (a function has no Flight environment). Whether anything
-reads that URL for an app with no release stage is unverified; check on the first real onboarding.

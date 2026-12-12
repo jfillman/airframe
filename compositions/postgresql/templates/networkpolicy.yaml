@@ -4,10 +4,9 @@
 # manager on 8000 for status and lifecycle, and the cluster never reports healthy without
 # that. This admits exactly that traffic from the operator's namespace and nothing else.
 # Same-namespace app traffic to 5432 is already covered by the baseline.
-# Ports follow CNPG's own documented policy for a locked-down namespace.
-#
-# Written from CNPG's documentation rather than exercised: kiac-dev's CNI did not enforce
-# NetworkPolicy in testing, so the "operator blocked without this" half is unproven.
+# Ports follow CNPG's own documented policy for a locked-down namespace. Written from that
+# documentation: the cluster it was tested on did not enforce NetworkPolicy, so the "operator
+# blocked without this" half is unproven.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -15,8 +14,6 @@ metadata:
   namespace: <<$xrNamespace>>
   annotations:
     <<setResourceNameAnnotation "networkpolicy">>
-    # A NetworkPolicy has no status, so function-auto-ready would wait on it forever and the
-    # XR would never go Ready (seen live). It is ready as soon as it exists.
   labels:
     <<- range $k, $v := $hangarLabels >>
     <<$k>>: <<$v | quote>>

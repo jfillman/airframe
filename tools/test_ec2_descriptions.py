@@ -2,9 +2,8 @@
 """Every EC2 resource description a composition renders uses only the characters EC2 accepts.
 
 EC2 refuses a security group or rule description with any character outside a-z A-Z 0-9, space and
-._-:/()#,@[]+=&;{}!$* (InvalidParameterValue), and the managed resource then never becomes ready. On 2026-10-17 an
-apostrophe in AwsEcsTarget's egress rule description ("the app's own calls") stopped smoke-ecs's network from coming
-up. This scans the committed render expectations (compositions/*/example/expected/*.yaml, kept in step with the
+._-:/()#,@[]+=&;{}!$* (InvalidParameterValue), and the managed resource then never becomes ready: one apostrophe
+in a rule description keeps an app's network from coming up. This scans the committed render expectations (compositions/*/example/expected/*.yaml, kept in step with the
 templates by test_compositions.py) for ec2.aws resources and checks every `description` in their forProvider.
 """
 import glob

@@ -1,14 +1,13 @@
-"""AF-2: the compiled schema and the values.yaml generator.
+"""The compiled schema and the values.yaml generator.
 
 values.schema.json (charts/airframe-application/values.schema.json) is the ONE hand-authored
 source: shape, defaults and descriptions. Everything else is derived from it plus the XRDs:
 
 - compiled_schema(): the base schema with a discriminated union spliced into components[].items
-  for every component type that has a real XRD (redis, postgresql, rabbitmq today), generated
-  fresh from xrds/*.yaml every call - never hand-copied, so it can't drift from the XRD.
-  additionalProperties:false is already baked into the base schema by hand (AF-2's "one source"
-  means no second runtime strictify() pass; this module only ADDS the component arms, it never
-  loosens or tightens anything the base schema already says).
+  for every XRD kind, generated fresh from xrds/*.yaml every call - never hand-copied, so it can't
+  drift from the XRD. Only componentKinds' keys are usable types; tools/deadend_rules.py rejects the
+  rest (AF-COMP-001). additionalProperties:false is already baked into the base schema by hand, so
+  this module only ADDS the component arms; it never loosens or tightens anything the base schema says.
 - generate_values_yaml(): walks the base schema's own properties/defaults/descriptions and
   emits values.yaml text. Run via `python3 tools/gen_airframe_schema.py --write-values` (or
   --check, for CI) - never hand-edit values.yaml.
@@ -82,8 +81,8 @@ def component_arms():
 
 def compiled_schema():
     """The base schema with components[].items given a discriminated union on `type`, one arm
-    per component that has a real XRD. Unlisted types keep the base schema's loose `spec`
-    (their contract doesn't exist yet - see componentKinds' own description)."""
+    per XRD kind. The union does not limit `type`; AF-COMP-001 (tools/deadend_rules.py) rejects a
+    type that is not a componentKinds key."""
     schema = load_base_schema()
     arms = component_arms()
     item = schema["properties"]["components"]["items"]

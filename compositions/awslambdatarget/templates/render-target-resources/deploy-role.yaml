@@ -1,5 +1,5 @@
 # The function's deploy role: what Glidepath's deploy-lambda Task and this target's bootstrap Job assume, instead of
-# an access key (glidepath ADR / ~/tech/SPEC-glidepath-deployer-federation.md). One role per function, named
+# an access key (docs/admin/cloud-credentials.md). One role per function, named
 # glidepath-deploy-<functionName> (cut to IAM's 64 characters: 17 + 47; Glidepath's deploy-lambda computes the
 # same name).
 #
@@ -12,9 +12,9 @@
 # caps it again, and the Crossplane identity cannot create it without that boundary.
 #
 # Created only once the registry carries the account, the boundary and the issuer; until then the target creates no
-# Job either and reports AwsLambdaTargetNeedsWebIdentity (there is no access-key mode since v0.3.147). Once the role
-# exists it is always rendered: if the registry can't be read for a reconcile, the role is re-declared from its own
-# observed spec instead of being dropped, which would delete it in AWS (business rule CRED-09).
+# Job either and reports AwsLambdaTargetNeedsWebIdentity. Once the role exists it is always rendered: if the registry
+# can't be read for a reconcile, the role is re-declared from its own observed spec instead of being dropped, which
+# would delete it in AWS ("never gate what already exists", docs/admin/cloud-credentials.md).
 <<- $xrName := .observed.composite.resource.metadata.name >>
 <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
 <<- $spec := .observed.composite.resource.spec >>

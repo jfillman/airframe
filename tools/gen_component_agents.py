@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate compositions/<dir>/AGENTS.md for every XRD from its xrds/<kind>.meta.yaml sidecar (review A7).
+"""Generate compositions/<dir>/AGENTS.md for every XRD from its xrds/<kind>.meta.yaml sidecar.
 
 One short, kind-specific briefing per composition: how the kind is requested, what it produces and where
 each object comes from, its conditions, how to verify a live XR, known failures, and the editing rules and

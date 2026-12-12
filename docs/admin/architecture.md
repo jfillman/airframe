@@ -1,6 +1,6 @@
 # Airframe architecture
 
-The Crossplane-based service catalog behind Hangar. Twenty XRDs turn a git commit into a
+The Crossplane-based service catalog behind Hangar. Twenty-six XRDs turn a git commit into a
 running, CI/CD-onboarded, secret-provisioned service, **without any cluster ever holding
 credentials for another cluster's API.** This page covers what each catalog kind takes in and
 gives back, how the kinds compose, and what moves when a developer asks for a service.
@@ -23,9 +23,9 @@ Two ArgoCD instances split the work, and their watched-repo sets never overlap:
 - **argocd-platform**: cluster-admin scoped, installs the catalog itself
 - **argocd-apps**: app-owner facing, one `AppProject` per app
 
-## The catalog: twenty XRDs
+## The catalog: twenty-six XRDs
 
-All twenty kinds share the group `catalog.hangar.io`, are namespaced
+All twenty-six kinds share the group `catalog.hangar.io`, are namespaced
 (`apiextensions.crossplane.io/v2`), and report the standard `Ready`/`Synced` conditions plus
 custom conditions with closed reason sets. Each kind's outputs, conditions and verify steps are
 listed in its `xrds/<kind>.meta.yaml` sidecar and in the generated
@@ -41,7 +41,7 @@ listed in its `xrds/<kind>.meta.yaml` sidecar and in the generated
 | `LambdaFunction` | Bootstrap | `devCluster`\*, `runtime`, `architecture`, `region`, `functionName`, `target` | DevClusterReady, CicdOnboarded, TargetReady | Source repo and scaffold · TektonCICD · SecretStore *shared* · AwsLambdaTarget when `target.enabled` |
 | `AzureFunction` | Bootstrap | `devCluster`\*, `resourceGroup`\*, `runtime`, `appName`, `target` | same | same, with AzureContainerAppTarget |
 | `ApplicationEnvironment` | Environment | `appName`\*, `cluster`\* (registry-gated), `env`\*, `appType`, `configMapGenerator`, `clearanceGate`, `chart` | ClusterReady, AppResolved, `status.scaffold` | `<cluster>/<env>/values.yaml` and `identity.yaml` · tenant entry in the target cluster's tenants repo · SecretStore *shared* and *per-env* (xr-requests) · `Usage` blocking app deletion |
-| `TektonCICD` | Platform | `appName`\*, `appRepoUrl`\*, `devCluster`\*, `type` (app\|infra), `gitopsRepoUrl`, `registerPipelinesAsCode`, `extraGitopsRepos` | DevClusterReady, CicdOnboarded | `tenants/<app>/identity.yaml` · composed only, never created directly |
+| `TektonCICD` | Platform | `appName`\*, `appRepoUrl`\*, `devCluster`\*, `type` (app\|infra), `gitopsRepoUrl`, `registerPipelinesAsCode`, `runtime`, `extraGitopsRepos` | DevClusterReady, CicdOnboarded | `tenants/<app>/identity.yaml` · composed only, never created directly |
 | `SecretStore` | Platform | `appRef.name`\*, `cluster`\*, `environmentSlug` (default `shared`) | Ready | Infisical project, environment and identity · ESO `ClusterSecretStore` · requested only, via xr-requests |
 | `Redis` | Component | `environmentRef`\*, `size`, `persistence` | ComponentReady | provider-helm `Release` of Bitnami's chart |
 | `PostgreSQL` | Component | `environmentRef`\*, `size`, `instances`, `storageSize`, `databaseName` | ComponentReady | CloudNativePG `Cluster` · NetworkPolicy |
@@ -56,6 +56,9 @@ listed in its `xrds/<kind>.meta.yaml` sidecar and in the generated
 | `ObjectStorage` | Cloud dependency | `cloud`, `bucketName`, `versioning`, `emptyOnDelete`, `consumers[]` | DependencyReady; `arn`, `endpoint`, `storageAccount` | S3 bucket + public access block, ownership, encryption, versioning · role grants / Storage Account + container |
 | `ManagedPostgreSQL` | Cloud dependency | `cloud`, `serverName`, `version`, `size`, `storageGiB`, `databaseName`, `allowedCidrs`, `protect` | DependencyReady; `host`, `port`, `database`, `username` | VPC, subnets, security group, RDS instance / Flexible Server, database, firewall rules |
 | `AzureContainerAppTarget` | Cloud target | `appName`, `resourceGroup`, `location`, `containerPort`, `size`, `minReplicas`, `maxReplicas`, `registry` | TargetReady; `url`, `environment`, `cicd` | Resource group · Container Apps environment · Container App |
+| `AgentRepository` | Bootstrap | `devCluster`\*, `description`, `visibility` | DevClusterReady, CicdOnboarded, `status.scaffold` | An agents repo for prompt-only agent definitions · TektonCICD (checks only, registered with Glidepath) |
+| `Agent` | Platform | `app`\*, `owner`\*, `source`\* (repo, path, commit), `description` | AgentPinned; `pin`, `commit` | Nothing: pins one commit of an agent definition for Clearance to load |
+| `AgentRun` | Platform | `agent`\*, `image`\*, `expiresAt`\*, `taskId`\*, `sessionId`\*, `compute`\*, `sandbox`\*, `network`\*, `limits`\* | RunReady | provider-kubernetes Objects and an agent-sandbox `Sandbox` in `autopilot-runs`, through `function-agentrun` · created by Clearance through the Kubernetes API, never from git |
 
 \* required field
 
@@ -78,9 +81,10 @@ The tier isn't a UI grouping; it decides where a kind runs and how it is asked f
 
 | Tier | Members | Mechanism | Lifecycle |
 |---|---|---|---|
-| **Bootstrap** | 7 app and function stacks, ApplicationEnvironment, TektonCICD | A commit into `xr-requests/`, reconciled on the dev cluster by `provider-upjet-github`, with no Kubernetes credential to another cluster | Creates a new addressable git location: a repo, or a `<cluster>/<env>/` folder |
+| **Bootstrap** | 7 app and function stacks, AgentRepository, ApplicationEnvironment, TektonCICD | A commit into `xr-requests/`, reconciled on the dev cluster by `provider-upjet-github`, with no Kubernetes credential to another cluster | Creates a new addressable git location: a repo, or a `<cluster>/<env>/` folder |
 | **Cloud target** | AwsLambdaTarget, AwsEcsTarget, AzureContainerAppTarget | A stand-alone XR in the app's xr-requests, or a child composed by its app XR | The cloud infrastructure a non-Kubernetes deploy updates; lives only while the XR does |
 | **Cloud dependency** | MessageQueue, ObjectStorage, ManagedPostgreSQL | A stand-alone XR in the app's xr-requests, on the dev cluster where the cloud providers run | A managed cloud service an app uses; lives only while the XR does |
+| **Autopilot runtime** | Agent, AgentRun | Agent: a stand-alone XR in the app's xr-requests. AgentRun: created by Clearance through the Kubernetes API in `autopilot-runs`, never from git | Agent: lives while the pin does. AgentRun: one run, ended by its hard deadline (`expiresAt`) |
 | **Attached** | Redis, PostgreSQL, RabbitMQ, MongoDB, Dex, SLO, RolloutWatch · SecretStore (requested automatically) | A `components:` or `slos:` block in an environment's `values.yaml`, rendered as XRs by the chart | Its own lifecycle, but only expressible inside an existing environment |
 | **Embedded** | config maps, secrets, HPA, PodDisruptionBudget, AnalysisTemplate, resource limits, volumes, networkPolicy | Plain fields in the same `values.yaml`, no XR | 1:1 with the one workload the release owns |
 
@@ -92,7 +96,7 @@ kinds run on each cluster, because they compose in-cluster resources directly.
 Most Compositions are an inline `function-go-templating` pipeline plus a `function-auto-ready`
 step. Every composition shares the one registered `function-go-templating`: a second Function
 object for the same package corrupts Crossplane's package dependency graph for every function on
-the cluster. `Dex` and `RolloutWatch` run their own functions from `functions/`.
+the cluster. `Dex`, `RolloutWatch` and `AgentRun` run their own functions from `functions/`.
 
 - **GitHub**: `provider-upjet-github`. Creates `Repository` and `RepositoryFile` resources: the
   src repo and its scaffold (including a build-only `cicd.yaml` matching the stack's version

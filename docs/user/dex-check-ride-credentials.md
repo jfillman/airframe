@@ -84,7 +84,9 @@ signing in with the same configuration once it has the new secret. It gets the s
 environment (`fromComponent`, a `secretKeyRef` env var), which Kubernetes reads only when a pod starts, and
 changing `rotation` does not roll the app's pods. So pods that were running before the rotation hold the
 old secret, and their token requests fail with `invalid_client` until they restart. Roll the app (its next
-deploy, or a restart of its Rollout) right after `ComponentReady` reports the rotation. Tokens already
+deploy, or a restart of its Rollout) right after `ComponentReady` reports the rotation. There is no grace window:
+Dex holds one secret per client, so from the `DeleteClient` call until the app's pods restart, sign-in
+through this client fails. Plan a rotation for a moment when a short sign-in outage is acceptable. Tokens already
 issued stay valid until they expire: they are signed with the server's keys, not with the client secret.
 
 If a step fails, `ComponentReady` is `False` with reason `DexRotationFailed` and a message naming the call

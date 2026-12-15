@@ -82,6 +82,14 @@ def tearDownModule():
     shutil.rmtree(PKI.root, ignore_errors=True)
 
 
+def refuse(context, error, resp_type):
+    """Answer with an error status. A sync handler on a grpc.aio server cannot rely on context.abort
+    to stop it (the aio abort is a coroutine), so set the status and return before touching state."""
+    context.set_code(error[0])
+    context.set_details(error[1])
+    return resp_type()
+
+
 class FakeDexServicer(dexgrpc.DexServicer):
     """A minimal, real gRPC server for CreateClient/GetClient - not a mock of fn.py's own call,
     a real server the real generated stub talks to over a real (loopback) socket.
@@ -94,9 +102,15 @@ class FakeDexServicer(dexgrpc.DexServicer):
     def __init__(self):
         self.created = {}
         self.get_client_error = None  # (grpc.StatusCode, detail) to make GetClient fail
+        self.delete_client_error = None  # likewise for DeleteClient
+        self.create_client_error = None  # likewise for CreateClient
+        self.calls = []  # admin calls in order, e.g. [("GetClient", "my-dex"), ("DeleteClient", "my-dex")]
 
     def CreateClient(self, request, context):  # noqa: N802 - gRPC's own method name.
         c = request.client
+        self.calls.append(("CreateClient", c.id))
+        if self.create_client_error:
+            return refuse(context, self.create_client_error, dexpb.CreateClientResp)
         if c.id in self.created:
             return dexpb.CreateClientResp(already_exists=True)
         self.created[c.id] = dexpb.Client()
@@ -104,12 +118,23 @@ class FakeDexServicer(dexgrpc.DexServicer):
         return dexpb.CreateClientResp(client=c)
 
     def GetClient(self, request, context):  # noqa: N802 - gRPC's own method name.
+        self.calls.append(("GetClient", request.id))
         if self.get_client_error:
-            context.abort(*self.get_client_error)
+            return refuse(context, self.get_client_error, dexpb.GetClientResp)
         c = self.created.get(request.id)
         if c is None:
-            context.abort(grpc.StatusCode.NOT_FOUND, f"client {request.id} not found")
+            # Real Dex returns storage.ErrNotFound unconverted: gRPC sends it as UNKNOWN "not found".
+            return refuse(context, (grpc.StatusCode.UNKNOWN, "not found"), dexpb.GetClientResp)
         return dexpb.GetClientResp(client=c)
+
+    def DeleteClient(self, request, context):  # noqa: N802 - gRPC's own method name.
+        # Real Dex answers not_found=true for an unknown id rather than an error.
+        self.calls.append(("DeleteClient", request.id))
+        if self.delete_client_error:
+            return refuse(context, self.delete_client_error, dexpb.DeleteClientResp)
+        if self.created.pop(request.id, None) is None:
+            return dexpb.DeleteClientResp(not_found=True)
+        return dexpb.DeleteClientResp()
 
 
 class FakeDexServer:
@@ -137,14 +162,17 @@ class FakeDexServer:
         return f"127.0.0.1:{self.port}"
 
 
-def xr(mode, namespace="app-x-dev", labels=None, **spec_extra):
+def xr(mode, namespace="app-x-dev", labels=None, status=None, **spec_extra):
     spec = {"mode": mode, "environmentRef": {"name": "env-1"}, **spec_extra}
-    return resource.dict_to_struct({
+    obj = {
         "apiVersion": "catalog.hangar.io/v1alpha1",
         "kind": "Dex",
         "metadata": {"name": "my-dex", "namespace": namespace, "labels": labels or {"hangar.io/app": "x", "hangar.io/env": "dev"}},
         "spec": spec,
-    })
+    }
+    if status is not None:
+        obj["status"] = status
+    return resource.dict_to_struct(obj)
 
 
 def secret_data(string_values):
@@ -156,11 +184,19 @@ def rendered_secret(rsp):
     return resource.struct_to_dict(rsp.desired.resources["oauth-credentials"].resource)["stringData"]
 
 
+def recorded_rotation(rsp):
+    """status.observedRotation as the response declares it, or None when it declares none."""
+    status = resource.struct_to_dict(rsp.desired.composite.resource).get("status") or {}
+    value = status.get("observedRotation")
+    return None if value is None else int(value)
+
+
 def warnings_of(rsp):
     return [r.message for r in rsp.results if r.severity == fnv1.SEVERITY_WARNING]
 
 
-async def run_attach(server, observed=None, address=None, extra=None, namespace="app-x-dev", labels=None, peers=None):
+async def run_attach(server, observed=None, address=None, extra=None, namespace="app-x-dev", labels=None, peers=None,
+                     status=None):
     """One attach reconcile against the fake server (or an explicit address), optionally with an
     observed oauth-credentials Secret (a dict with a `data` block, see secret_data) and extra spec fields."""
     resources = {}
@@ -169,7 +205,8 @@ async def run_attach(server, observed=None, address=None, extra=None, namespace=
     req = fnv1.RunFunctionRequest(
         observed=fnv1.State(
             composite=fnv1.Resource(resource=xr(
-                "attach", namespace=namespace, labels=labels, serverRef={"name": "srv", "namespace": "srv-ns"}, **(extra or {}),
+                "attach", namespace=namespace, labels=labels, status=status,
+                serverRef={"name": "srv", "namespace": "srv-ns"}, **(extra or {}),
             )),
             resources=resources,
         ),
@@ -745,6 +782,197 @@ class TestFunctionDex(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kept["metadata"]["name"], "my-dex-oauth-credentials")
         self.assertEqual(rsp.desired.resources["oauth-credentials"].ready, fnv1.READY_TRUE)
 
+
+    # ---- SEC-12: rotation through spec.rotation ----
+
+    async def rotation_setup(self, server, recorded=0):
+        """A registered client (with fields a rotation must keep) and its observed Secret."""
+        server.servicer.created["my-dex"] = dexpb.Client(
+            id="my-dex", secret="old-secret", name="my-dex", redirect_uris=["https://cb.example/one"],
+            trusted_peers=["peer-a"],
+        )
+        observed = secret_data({
+            "client-id": "my-dex", "client-secret": "old-secret", "issuer": "http://srv/dex",
+            "token-url": "http://srv/dex/token", "jwks-url": "http://srv/dex/keys",
+        })
+        status = None if recorded is None else {"observedRotation": recorded}
+        return observed, status
+
+    async def test_rotation_unchanged_counter_makes_no_rotation_call(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=2)
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 2})
+            self.assertEqual(rsp.conditions[0].reason, "DexAttachReady")
+            self.assertEqual(rendered_secret(rsp)["client-secret"], "old-secret")
+            # The ordinary confirm path only: no DeleteClient, the client is never recreated.
+            self.assertEqual(server.servicer.calls, [("CreateClient", "my-dex"), ("GetClient", "my-dex")])
+            self.assertEqual(server.servicer.created["my-dex"].secret, "old-secret")
+            self.assertEqual(recorded_rotation(rsp), 2)
+
+    async def test_rotation_default_zero_with_nothing_recorded_does_not_rotate(self):
+        # An XR from before SEC-12: spec.rotation defaulted to 0, no status.observedRotation yet.
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=None)
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 0})
+            self.assertNotIn(("DeleteClient", "my-dex"), server.servicer.calls)
+            self.assertEqual(rendered_secret(rsp)["client-secret"], "old-secret")
+            self.assertEqual(recorded_rotation(rsp), 0)
+
+    async def test_rotation_raised_counter_deletes_then_creates_with_a_new_secret(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=0)
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(server.servicer.calls, [
+                ("GetClient", "my-dex"), ("DeleteClient", "my-dex"), ("CreateClient", "my-dex"),
+            ])
+            new = rendered_secret(rsp)["client-secret"]
+            self.assertNotEqual(new, "old-secret")
+            self.assertTrue(new)
+            stored = server.servicer.created["my-dex"]
+            self.assertEqual(stored.secret, new)
+            # Same client otherwise: id, name, redirect URIs, trusted peers carried over.
+            self.assertEqual(stored.name, "my-dex")
+            self.assertEqual(list(stored.redirect_uris), ["https://cb.example/one"])
+            self.assertEqual(list(stored.trusted_peers), ["peer-a"])
+            self.assertFalse(stored.public)
+            self.assertEqual(recorded_rotation(rsp), 1)
+            self.assertEqual(rsp.conditions[0].reason, "DexAttachReady")
+            self.assertEqual(rsp.conditions[0].status, fnv1.STATUS_CONDITION_TRUE)
+            self.assertIn("Rotated", rsp.conditions[0].message)
+            self.assertIn("0 -> 1", rsp.conditions[0].message)
+            # The secret is in the Secret only: never in a condition, event or warning.
+            for text in [c.message for c in rsp.conditions] + [r.message for r in rsp.results]:
+                self.assertNotIn(new, text)
+                self.assertNotIn("old-secret", text)
+
+            # The next reconcile sees the Secret it wrote and the recorded counter: nothing more happens.
+            server.servicer.calls.clear()
+            again = await run_attach(
+                server, observed=secret_data(rendered_secret(rsp)), status={"observedRotation": 1},
+                extra={"rotation": 1},
+            )
+            self.assertNotIn(("DeleteClient", "my-dex"), server.servicer.calls)
+            self.assertEqual(rendered_secret(again)["client-secret"], new)
+            self.assertFalse(warnings_of(again))
+
+    async def test_rotation_failed_delete_leaves_the_counter_unrecorded(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=0)
+            server.servicer.delete_client_error = (grpc.StatusCode.UNAVAILABLE, "storage down")
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertEqual(rsp.conditions[0].status, fnv1.STATUS_CONDITION_FALSE)
+            self.assertIn("DeleteClient failed", rsp.conditions[0].message)
+            self.assertIn("storage down", rsp.conditions[0].message)
+            self.assertEqual(recorded_rotation(rsp), 0)  # still the old value: the next reconcile retries
+            self.assertNotIn(("CreateClient", "my-dex"), server.servicer.calls)
+            self.assertEqual(server.servicer.created["my-dex"].secret, "old-secret")
+            # The Secret in use is kept, byte for byte.
+            kept = resource.struct_to_dict(rsp.desired.resources["oauth-credentials"].resource)
+            self.assertEqual(kept["data"], observed["data"])
+
+            # The retry, once DeleteClient works, rotates and records.
+            server.servicer.delete_client_error = None
+            retry = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(retry.conditions[0].reason, "DexAttachReady")
+            self.assertNotEqual(rendered_secret(retry)["client-secret"], "old-secret")
+            self.assertEqual(recorded_rotation(retry), 1)
+
+    async def test_rotation_failed_delete_with_nothing_recorded_declares_no_counter(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=None)
+            server.servicer.delete_client_error = (grpc.StatusCode.UNAVAILABLE, "storage down")
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertIsNone(recorded_rotation(rsp))
+
+    async def test_rotation_create_failure_after_delete_recreates_the_client_on_the_next_reconcile(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=3)
+            server.servicer.create_client_error = (grpc.StatusCode.INTERNAL, "write failed")
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 4})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertIn("CreateClient failed", rsp.conditions[0].message)
+            self.assertIn("not registered until the retry", rsp.conditions[0].message)
+            self.assertEqual(recorded_rotation(rsp), 3)
+            self.assertNotIn("my-dex", server.servicer.created)  # the delete went through
+
+            server.servicer.create_client_error = None
+            server.servicer.calls.clear()
+            retry = await run_attach(server, observed=observed, status=status, extra={"rotation": 4})
+            # Client absent: GetClient answers "not found", no delete, straight to CreateClient.
+            self.assertEqual(server.servicer.calls, [("GetClient", "my-dex"), ("CreateClient", "my-dex")])
+            self.assertEqual(retry.conditions[0].reason, "DexAttachReady")
+            new = rendered_secret(retry)["client-secret"]
+            self.assertNotEqual(new, "old-secret")
+            self.assertEqual(server.servicer.created["my-dex"].secret, new)
+            self.assertEqual(recorded_rotation(retry), 4)
+
+    async def test_rotation_lowered_counter_also_rotates(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=5)
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 4})
+            self.assertIn(("DeleteClient", "my-dex"), server.servicer.calls)
+            self.assertNotEqual(rendered_secret(rsp)["client-secret"], "old-secret")
+            self.assertEqual(recorded_rotation(rsp), 4)
+
+    async def test_rotation_refuses_a_client_without_a_secret(self):
+        async with FakeDexServer() as server:
+            server.servicer.created["my-dex"] = dexpb.Client(id="my-dex", public=True, name="someone-elses")
+            rsp = await run_attach(server, status={"observedRotation": 0}, extra={"rotation": 1})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertNotIn(("DeleteClient", "my-dex"), server.servicer.calls)
+            self.assertIn("my-dex", server.servicer.created)
+            self.assertEqual(recorded_rotation(rsp), 0)
+
+    async def test_rotation_getclient_failure_deletes_nothing(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=0)
+            server.servicer.get_client_error = (grpc.StatusCode.UNAVAILABLE, "down")
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertIn("GetClient failed", rsp.conditions[0].message)
+            self.assertEqual(server.servicer.calls, [("GetClient", "my-dex")])
+            self.assertEqual(recorded_rotation(rsp), 0)
+
+    async def test_rotation_treats_only_not_found_as_an_absent_client(self):
+        async with FakeDexServer() as server:
+            observed, status = await self.rotation_setup(server, recorded=0)
+            # An UNKNOWN error that is not "not found" is a failure, never "absent, create it".
+            server.servicer.get_client_error = (grpc.StatusCode.UNKNOWN, "database is locked")
+            rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+            self.assertEqual(rsp.conditions[0].reason, "DexRotationFailed")
+            self.assertEqual(server.servicer.calls, [("GetClient", "my-dex")])
+            # Real Dex's "not found" (and a NOT_FOUND code) both mean absent.
+            for err in [(grpc.StatusCode.UNKNOWN, "not found"), (grpc.StatusCode.NOT_FOUND, "client gone")]:
+                with self.subTest(err=err):
+                    server.servicer.created.clear()
+                    server.servicer.calls.clear()
+                    server.servicer.get_client_error = err
+                    rsp = await run_attach(server, observed=observed, status=status, extra={"rotation": 1})
+                    self.assertEqual(rsp.conditions[0].reason, "DexAttachReady")
+                    self.assertEqual(server.servicer.calls, [("GetClient", "my-dex"), ("CreateClient", "my-dex")])
+                    self.assertEqual(recorded_rotation(rsp), 1)
+
+    async def test_server_mode_declares_no_rotation_status(self):
+        req = fnv1.RunFunctionRequest(observed=fnv1.State(composite=fnv1.Resource(resource=xr("server", rotation=0))))
+        rsp = await fn.FunctionRunner().RunFunction(req, None)
+        self.assertIsNone(recorded_rotation(rsp))
+
+    def test_xrd_declares_rotation_and_its_status(self):
+        import yaml
+
+        root = pathlib.Path(__file__).resolve().parents[3]
+        xrd = yaml.safe_load((root / "xrds" / "dex.yaml").read_text())
+        schema = xrd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+        rotation = schema["properties"]["spec"]["properties"]["rotation"]
+        self.assertEqual(rotation["type"], "integer")
+        self.assertEqual(rotation["default"], 0)
+        self.assertEqual(rotation["minimum"], 0)
+        self.assertEqual(schema["properties"]["status"]["properties"]["observedRotation"]["type"], "integer")
+        meta = yaml.safe_load((root / "xrds" / "dex.meta.yaml").read_text())
+        reasons = {r["reason"] for c in meta["conditions"] for r in c["reasons"]}
+        self.assertIn("DexRotationFailed", reasons)
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,16 @@ Secret agree) and *adopted* (they differed, the Secret now carries the server's 
 Warning event). Treating `already_exists` as success would leave an app whose Secret was deleted
 or recreated with credentials the server rejects, while every condition said healthy.
 
+Rotation (SEC-12) is explicit. When `spec.rotation` differs from `status.observedRotation`, the
+function reads the client (`GetClient`), deletes it (`DeleteClient`) and registers it again
+(`CreateClient`) with every field carried over and a newly generated secret, writes that secret to
+the Secret, records `spec.rotation` in `status.observedRotation` and reports *rotated* under
+`DexAttachReady`. A failure is `False/DexRotationFailed`, records nothing and keeps the observed
+Secret, so the next reconcile retries; a client that a half-finished rotation already deleted reads
+as "not found" (real Dex sends `storage.ErrNotFound` as gRPC `Unknown`, message `not found`) and is
+simply created. The function declares `status.observedRotation` on every attach reconcile, because
+Crossplane applies the desired composite status with server-side apply.
+
 Fail-closed cases keep the condition `False/DexAttachFailed` and, when a Secret was already
 observed, re-declare it byte-for-byte rather than letting Crossplane prune it: the admin API
 unreachable, `GetClient` failing after `already_exists`, or the existing client having no secret

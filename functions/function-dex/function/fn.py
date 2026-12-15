@@ -22,6 +22,13 @@ Single-step Composition pipeline for the `Dex` XRD (`xrds/dex.yaml`), both modes
           with the server rather than the Secret as the source of truth after that. A transient admin-API failure keeps the previously observed Secret
           declared (never pruned), so an app's credentials do not vanish while the server restarts.
 
+          Rotation (SEC-12): because the server's secret wins, the only way to change it is an
+          explicit trigger. When spec.rotation differs from status.observedRotation (the value this
+          function last acted on), it calls GetClient, DeleteClient, then CreateClient with the same
+          client fields and a newly generated secret, writes that secret to the credentials Secret and
+          records spec.rotation. A failure records nothing, so the next reconcile retries; a client
+          already deleted by a half-finished rotation is simply created.
+
 Follows the same SDK patterns as ../function-rollout-watcher/function/fn.py.
 """
 
@@ -470,6 +477,110 @@ async def get_dex_client(grpc_address, client_id):
         return await stub.GetClient(dexpb.GetClientReq(id=client_id), timeout=DEX_CALL_TIMEOUT_SECONDS)
 
 
+async def delete_dex_client(grpc_address, client_id):
+    """Delete a registered client (SEC-12 rotation). Real Dex answers `not_found: true` rather than an
+    error for an unknown id; the caller treats that as "already gone", which is what a retry after a
+    DeleteClient that succeeded and a CreateClient that did not looks like."""
+    async with dex_channel(grpc_address) as channel:
+        stub = dexgrpc.DexStub(channel)
+        return await stub.DeleteClient(dexpb.DeleteClientReq(id=client_id), timeout=DEX_CALL_TIMEOUT_SECONDS)
+
+
+def is_client_not_found(err):
+    """True when a GetClient error means "no such client". Real Dex (server/apiserver/clients.go)
+    returns the storage error unconverted, storage.ErrNotFound = errors.New("not found"), which gRPC
+    sends as code UNKNOWN with exactly that message; a NOT_FOUND code is accepted too, in case Dex
+    starts converting it. Anything else is a real failure."""
+    code = err.code() if hasattr(err, "code") else None
+    details = (err.details() if hasattr(err, "details") else "") or ""
+    return code == grpc.StatusCode.NOT_FOUND or (code == grpc.StatusCode.UNKNOWN and details == "not found")
+
+
+class RotationRefused(Exception):  # noqa: N818 - a refusal, not an error in the function.
+    """A rotation the function will not carry out; the message is safe for a condition (no secret)."""
+
+
+class RotationCallFailed(Exception):  # noqa: N818
+    """A rotation's admin API call failed; `step` names the call (GetClient, DeleteClient, CreateClient)."""
+
+    def __init__(self, step, detail):
+        super().__init__(f"{step} failed: {detail}")
+        self.step = step
+        self.detail = detail
+
+
+async def rotate_dex_client(grpc_address, client_id, name):
+    """SEC-12: replace the client's secret. Dex cannot change a stored secret (UpdateClient has no
+    secret field and CreateClient keeps an existing client as it is), so the only way is DeleteClient
+    then CreateClient with a newly generated secret. Every other field of the client (name, redirect
+    URIs, trusted peers, ...) is read with GetClient first and carried over unchanged; only the secret
+    differs.
+
+    Returns (new_secret, deleted). A client that is not on the server (a retry after DeleteClient
+    succeeded and CreateClient did not, or a brand-new XR created with rotation set) is simply created.
+    Raises RotationCallFailed for a failed call (which call, and the server's detail), and
+    RotationRefused for a client this XR must not touch (no secret: public, or not registered by an
+    attach XR). The new secret never appears in an exception message."""
+    step = "GetClient"
+    try:
+        existing = None
+        try:
+            got = await get_dex_client(grpc_address, client_id)
+            existing = got.client
+        except grpc.RpcError as e:
+            if not is_client_not_found(e):
+                raise
+        if existing is not None and (existing.public or not existing.secret):
+            raise RotationRefused(
+                f"Client {client_id} exists on the Dex server without a secret (a public client, or one "
+                "registered by something other than this XR) - not rotating it."
+            )
+
+        deleted = False
+        if existing is not None:
+            step = "DeleteClient"
+            resp = await delete_dex_client(grpc_address, client_id)
+            deleted = not resp.not_found
+
+        client = dexpb.Client()
+        if existing is not None:
+            client.CopyFrom(existing)
+        else:
+            client.id, client.public, client.name = client_id, False, name
+        old_secret = existing.secret if existing is not None else None
+        new_secret = pysecrets.token_urlsafe(32)
+        while new_secret == old_secret:  # astronomically unlikely; a rotation must change the secret
+            new_secret = pysecrets.token_urlsafe(32)
+        client.secret = new_secret
+
+        step = "CreateClient"
+        created = await create_dex_client_from(grpc_address, client)
+        if created.already_exists:
+            raise RotationRefused(
+                f"Client {client_id} was registered again by something else between DeleteClient and "
+                "CreateClient; the next reconcile retries the rotation."
+            )
+        return new_secret, deleted
+    except (grpc.RpcError, OSError) as e:
+        detail = e.details() if hasattr(e, "details") else str(e)
+        raise RotationCallFailed(step, detail) from e
+
+
+async def create_dex_client_from(grpc_address, client):
+    """CreateClient with a whole Client message (rotation carries every field of the old one over)."""
+    async with dex_channel(grpc_address) as channel:
+        stub = dexgrpc.DexStub(channel)
+        return await stub.CreateClient(dexpb.CreateClientReq(client=client), timeout=DEX_CALL_TIMEOUT_SECONDS)
+
+
+def as_rotation(value):
+    """A rotation counter from a protobuf Struct (numbers arrive as floats), or None when unset or not a
+    number. Booleans are not counters."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
 def server_usage(xr, server_ref):
     """A Crossplane Usage that blocks deleting the Dex server XR while this attacher exists. Without
     it, deleting a server strands every attacher: its credentials Secret points at an issuer that is
@@ -688,6 +799,19 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             observed_secret = observed_client_secret(observed)
             client_secret = observed_secret or pysecrets.token_urlsafe(32)
             outcome = "created"
+            # SEC-12: spec.rotation is an explicit trigger. status.observedRotation is the value this
+            # function last acted on; unset reads as 0, the spec default, so an XR that never set
+            # rotation is never rotated. Any difference (raised, or lowered) rotates once.
+            desired_rotation = as_rotation(safe_get(spec, "rotation")) or 0
+            recorded_rotation = as_rotation(safe_get(xr, "status", "observedRotation"))
+            acted_rotation = recorded_rotation if recorded_rotation is not None else 0
+            rotate = desired_rotation != acted_rotation
+
+            def record_rotation(value):
+                # Declared on every attach reconcile: Crossplane applies the desired composite status
+                # with server-side apply, so a field the function stops declaring is removed.
+                if value is not None:
+                    rsp.desired.composite.resource.update({"status": {"observedRotation": value}})
 
             def declare_usage():
                 if safe_get(server_ref, "name"):
@@ -730,6 +854,9 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                     typ="ComponentReady", status="False", reason=reason, message=message,
                 ))
                 response.warning(rsp, message)
+                # A failure never records a rotation: the next reconcile still sees the difference
+                # and retries.
+                record_rotation(recorded_rotation)
                 if observed is not None:
                     rsp.desired.resources["oauth-credentials"].resource.update(
                         credentials_secret(xr_name, xr_namespace, labels, data=observed),
@@ -739,33 +866,55 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                 log.info("dex attach not ready", xr=xr_name, reason=reason, message=message)
                 return rsp
 
-            try:
-                dex_resp = await create_dex_client(grpc_address, client_id, client_secret, xr_name)
-                if dex_resp.already_exists:
-                    # The server kept whatever secret it already had for this id; the one we
-                    # sent is only right if it came from a Secret this function wrote earlier
-                    # and nothing has drifted since. Read the server's and let it win.
-                    got = await get_dex_client(grpc_address, client_id)
-                    server_secret = got.client.secret
-                    if not server_secret:
-                        return fail(
-                            "DexAttachFailed",
-                            f"Client {client_id} exists on the Dex server without a secret (a public "
-                            "client, or one registered by something other than this XR) - refusing "
-                            "to render credentials. Delete that client on the server or set "
-                            "spec.clientId to an unused id.",
-                        )
-                    if server_secret == client_secret:
-                        outcome = "confirmed"
-                    else:
-                        outcome = "adopted"
-                        client_secret = server_secret
-            except (grpc.RpcError, OSError) as e:
-                detail = e.details() if hasattr(e, "details") else str(e)
-                return fail(
-                    "DexAttachFailed",
-                    f"The Dex server's gRPC Admin API call failed for client {client_id}: {detail}",
-                )
+            if rotate:
+                try:
+                    client_secret, deleted = await rotate_dex_client(grpc_address, client_id, xr_name)
+                except RotationRefused as e:
+                    return fail(
+                        "DexRotationFailed",
+                        f"Rotation of client {client_id} (spec.rotation {acted_rotation} -> {desired_rotation}) "
+                        f"refused: {e} status.observedRotation stays {acted_rotation}.",
+                    )
+                except RotationCallFailed as e:
+                    after_delete = (
+                        " DeleteClient had succeeded, so the client is not registered until the retry creates it."
+                        if e.step == "CreateClient" else ""
+                    )
+                    return fail(
+                        "DexRotationFailed",
+                        f"Rotation of client {client_id} (spec.rotation {acted_rotation} -> {desired_rotation}) "
+                        f"failed: {e.step} failed: {e.detail}.{after_delete} status.observedRotation stays "
+                        f"{acted_rotation}; the next reconcile retries.",
+                    )
+                outcome = "rotated"
+            else:
+                try:
+                    dex_resp = await create_dex_client(grpc_address, client_id, client_secret, xr_name)
+                    if dex_resp.already_exists:
+                        # The server kept whatever secret it already had for this id; the one we
+                        # sent is only right if it came from a Secret this function wrote earlier
+                        # and nothing has drifted since. Read the server's and let it win.
+                        got = await get_dex_client(grpc_address, client_id)
+                        server_secret = got.client.secret
+                        if not server_secret:
+                            return fail(
+                                "DexAttachFailed",
+                                f"Client {client_id} exists on the Dex server without a secret (a public "
+                                "client, or one registered by something other than this XR) - refusing "
+                                "to render credentials. Delete that client on the server or set "
+                                "spec.clientId to an unused id.",
+                            )
+                        if server_secret == client_secret:
+                            outcome = "confirmed"
+                        else:
+                            outcome = "adopted"
+                            client_secret = server_secret
+                except (grpc.RpcError, OSError) as e:
+                    detail = e.details() if hasattr(e, "details") else str(e)
+                    return fail(
+                        "DexAttachFailed",
+                        f"The Dex server's gRPC Admin API call failed for client {client_id}: {detail}",
+                    )
 
             issuer = dex_issuer(server_ref)
             rsp.desired.resources["oauth-credentials"].resource.update(
@@ -785,6 +934,15 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
                 message = f"Registered client {client_id} on the Dex server with a newly generated secret."
             elif outcome == "confirmed":
                 message = f"The Dex server holds client {client_id} with the secret in this XR's Secret."
+            elif outcome == "rotated":
+                how = (
+                    "DeleteClient then CreateClient with a newly generated secret"
+                    if deleted else "the client was not on the server, so CreateClient with a newly generated secret"
+                )
+                message = (
+                    f"Rotated the secret of client {client_id} (spec.rotation {acted_rotation} -> "
+                    f"{desired_rotation}): {how}, written to {xr_name}-oauth-credentials."
+                )
             else:
                 message = (
                     f"The Dex server already held client {client_id} with a different secret; adopted "
@@ -795,6 +953,7 @@ class FunctionRunner(grpcv1.FunctionRunnerService):
             response.set_conditions(rsp, resource.Condition(
                 typ="ComponentReady", status="True", reason="DexAttachReady", message=message,
             ))
+            record_rotation(desired_rotation)
             response.normal(rsp, f"Dex client {client_id} {outcome}")
             log.info("dex attach ready", xr=xr_name, client_id=client_id, outcome=outcome)
             return rsp

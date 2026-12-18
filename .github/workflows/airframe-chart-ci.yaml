@@ -20,6 +20,9 @@ on:
     branches: [main]
     paths: ["charts/**", "xrds/**", "compositions/**", "contract/**", "tools/**"]
 
+permissions:
+  contents: read
+
 jobs:
   chart:
     runs-on: ubuntu-latest

@@ -44,6 +44,9 @@ env:
   XPKG: ghcr.io/jfillman/function-dex
   XPKG_VERSION: ${{ inputs.version }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-24.04

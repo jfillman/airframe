@@ -67,5 +67,5 @@ spec:
 <<- $rulesetReady := true >>
 <<- range (list "gitops-repo-readme") >><<- if not (has . $scaffoldDone) >><<- $rulesetReady = false >><<- end >><<- end >>
 <<- if $rulesetReady >>
-<<include "airframeRuleset" (dict "name" (printf "%s-gitops-ruleset" $xrName) "resourceName" "gitops-repo-ruleset" "repo" (printf "%s-gitops" $xrName) "bypassApps" $rulesetBypassApps)>>
+<<include "airframeRuleset" (dict "name" (printf "%s-gitops-ruleset" $xrName) "resourceName" "gitops-repo-ruleset" "repo" (printf "%s-gitops" $xrName) "bypassApps" $rulesetBypassApps "observed" (index (.observed.resources | default dict) "gitops-repo-ruleset" | default dict))>>
 <<- end >>

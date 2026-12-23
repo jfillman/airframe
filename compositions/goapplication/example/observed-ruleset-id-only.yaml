@@ -1,0 +1,19 @@
+# An already-created gitops ruleset whose external-name was never persisted (the ruleset's managementPolicies have no
+# LateInitialize) but whose provider-assigned id is in status.atProvider.id: the desired ruleset must carry that id as
+# crossplane.io/external-name.
+apiVersion: repo.github.m.upbound.io/v1alpha1
+kind: RepositoryRuleset
+metadata:
+  name: widget-service-gitops-ruleset
+  namespace: demo-apps
+  annotations:
+    crossplane.io/composition-resource-name: gitops-repo-ruleset
+spec:
+  managementPolicies: [Observe, Create, Update]
+status:
+  atProvider:
+    id: "1234567"
+  conditions:
+  - type: Ready
+    status: 'True'
+    reason: Available

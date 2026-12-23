@@ -466,5 +466,5 @@ spec:
 <<- $rulesetReady := true >>
 <<- range (list "src-repo-application-java" "src-repo-application-properties" "src-repo-build-file" "src-repo-cicd-yaml" "src-repo-dockerfile" "src-repo-gitignore" "src-repo-readme") >><<- if not (has . $scaffoldDone) >><<- $rulesetReady = false >><<- end >><<- end >>
 <<- if $rulesetReady >>
-<<include "airframeRuleset" (dict "name" (printf "%s-src-ruleset" $xrName) "resourceName" "src-repo-ruleset" "repo" (printf "%s-src" $xrName) "bypassApps" $rulesetBypassApps)>>
+<<include "airframeRuleset" (dict "name" (printf "%s-src-ruleset" $xrName) "resourceName" "src-repo-ruleset" "repo" (printf "%s-src" $xrName) "bypassApps" $rulesetBypassApps "observed" (index (.observed.resources | default dict) "src-repo-ruleset" | default dict))>>
 <<- end >>

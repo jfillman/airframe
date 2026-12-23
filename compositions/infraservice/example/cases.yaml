@@ -28,3 +28,25 @@ cases:
     status:
       scaffold:
         done: *id001
+# RepositoryRuleset airframe-default-branch (compositions/_shared/render-github-resources/ruleset.yaml): only after
+# every starter file of its repository is in the scaffold ledger, else it would block the provider's own commits.
+- name: ruleset-gated-before-scaffold
+  xr: xr-defaults.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-scaffold-ready.yaml
+  expect:
+    absent: ['gitops-repo-ruleset']
+- name: ruleset-after-scaffold
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  expect:
+    present: ['gitops-repo-ruleset']
+- name: ruleset-bypass-apps
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-bypass-apps.yaml
+  expect:
+    present: ['gitops-repo-ruleset']

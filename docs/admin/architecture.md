@@ -106,6 +106,18 @@ the cluster. `Dex`, `RolloutWatch` and `AgentRun` run their own functions from `
   resources while the GitHub file stays ([`compositions/_shared/README.md`](../../compositions/_shared/README.md)).
   Only the platform-owned files (`identity.yaml`, the SecretStore XR requests,
   `cluster-identity.yaml`) remain managed and drift-corrected.
+  **Default-branch ruleset**: each application stack also composes a `RepositoryRuleset` named
+  `airframe-default-branch` on its source repo and its gitops repo (`InfraService`: its gitops repo
+  only). It targets the default branch (`~DEFAULT_BRANCH`), is `active`, forbids deleting it and
+  force-pushing to it, and requires a pull request with zero approvals, so the author may merge their
+  own. The starter files are written straight to the default branch, so the ruleset is rendered only
+  once every starter file of that repository is in `status.scaffold.done`; rendered earlier, it would
+  block the provider's own commits. GitHub App ids that may bypass it (always) come from the cluster
+  registry record's `rulesetBypassApps` (comma-separated, from the hub's `scm.rulesetBypassApps`);
+  absent or empty means no bypass. The ruleset shares the Repository's management policies and
+  provider config (partial: [`ruleset.yaml`](../../compositions/_shared/render-github-resources/ruleset.yaml)).
+  Glidepath's checks ruleset (the required status checks) is a different ruleset and is still applied
+  by Glidepath's own step.
 - **Secrets**: `provider-infisical` and ESO. `Project`, `ProjectEnvironment`, `Identity` and
   auth resources, plus a `ClusterSecretStore` through `provider-kubernetes`. Kubernetes auth on
   the cluster that hosts Infisical, universal auth elsewhere.
@@ -163,7 +175,6 @@ a written policy becomes a change to an XRD or a composition.
 
 ## Not built
 
-- `BranchProtection`: deferred until CI status-check names are stable.
 - Platform default canary steps: `rollout.strategy: canary` renders a single inert
   `setWeight: 100` step unless the values give steps.
 - Azure deploys against a real subscription: `AzureFunction` and `AzureContainerAppTarget` are

@@ -1,0 +1,54 @@
+# SHARED PARTIAL: defines the named template "airframeRuleset", which renders one RepositoryRuleset
+# (repo.github.m.upbound.io/v1alpha1) named airframe-default-branch on a repository this composition
+# composes. Renders nothing by itself; a composition's src-repo.yaml / gitops-repo.yaml calls it:
+#
+#   <<- if <every starter file of that repo is in $scaffoldDone> >>
+#   <<include "airframeRuleset" (dict "name" "<k8s name>" "resourceName" "<composition-resource-name>" "repo" "<Repository MR name>" "bypassApps" $rulesetBypassApps)>>
+#   <<- end >>
+#
+# The ruleset (default branch: no deletion, no force-push, a pull request required, zero approvals so the
+# person who opened it may merge it) must exist only AFTER the repo's starter files are written. The starter
+# files are RepositoryFiles the provider commits straight to the default branch, once; a ruleset rendered
+# earlier would reject those commits. So the caller gates on the scaffold ledger (00-scaffold-done.yaml):
+# every create-once file of that repository must be in $scaffoldDone, and a composition lists its own keys.
+#
+# bypassApps ($rulesetBypassApps, from the cluster registry's data.rulesetBypassApps, 00-devcluster-gate.yaml)
+# is a list of GitHub App ids that may bypass the rule (the apps that write to default branches, such as the
+# CI/CD engine). Empty means none. managementPolicies and providerConfigRef match the Repository's.
+# Not Glidepath's checks ruleset: that is applied by Glidepath's own step.
+<<- define "airframeRuleset" ->>
+apiVersion: repo.github.m.upbound.io/v1alpha1
+kind: RepositoryRuleset
+metadata:
+  name: <<.name>>
+  annotations:
+    <<setResourceNameAnnotation .resourceName>>
+spec:
+  managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: default
+  forProvider:
+    name: airframe-default-branch
+    repositoryRef:
+      name: <<.repo>>
+    target: branch
+    enforcement: active
+    conditions:
+      - refName:
+          - include: ["~DEFAULT_BRANCH"]
+            exclude: []
+<<- if .bypassApps >>
+    bypassActors:
+<<- range .bypassApps >>
+      - actorId: <<printf "%d" .>>
+        actorType: Integration
+        bypassMode: always
+<<- end >>
+<<- end >>
+    rules:
+      - deletion: true
+        nonFastForward: true
+        pullRequest:
+          - requiredApprovingReviewCount: 0
+<<- end >>

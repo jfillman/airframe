@@ -22,6 +22,8 @@ One ConfigMap per cluster (and per alias), the shape every Airframe Composition'
                              record that does not set them, so such a record renders as it did before)
   scmOwner                   scm.owner                    (the GitHub user or organization every app, gitops and tenants
                              repo lives under; the compositions build repo URLs and Go module paths from it)
+  rulesetBypassApps          scm.rulesetBypassApps        (GitHub App ids, comma-separated, that may bypass the ruleset the
+                             compositions create on each app repository; "" when the list is empty)
 */ -}}
 {{- $seen := dict }}
 {{- $aws := .Values.aws | default dict }}
@@ -38,6 +40,13 @@ One ConfigMap per cluster (and per alias), the shape every Airframe Composition'
 {{- $scm := .Values.scm | default dict }}
 {{- if and .Values.clusters (not $scm.owner) }}{{ fail "scm: 'owner' is required (the GitHub user or organization the fleet's repos live under)" }}{{ end }}
 {{- if and $scm.owner (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$" (toString $scm.owner))) }}{{ fail (printf "scm: 'owner' %q is not a GitHub user or organization name" (toString $scm.owner)) }}{{ end }}
+{{- $bypass := list }}
+{{- range $scm.rulesetBypassApps | default list }}
+{{- $id := . }}
+{{- if and (eq (kindOf $id) "string") (regexMatch "^[1-9][0-9]*$" $id) }}{{ $id = int64 $id }}{{ end }}
+{{- if or (not (has (kindOf $id) (list "float64" "int" "int64"))) (lt (float64 $id) (float64 1)) (ne (float64 $id) (floor (float64 $id))) }}{{ fail (printf "scm: 'rulesetBypassApps' entry %v is not a GitHub App id (a positive integer)" .) }}{{ end }}
+{{- $bypass = append $bypass (printf "%d" (int64 $id)) }}
+{{- end }}
 {{- range .Values.clusters }}
 {{- if not .name }}{{ fail "clusters: every record needs a name" }}{{ end }}
 {{- $zone := .zone | default "upper" }}
@@ -91,6 +100,7 @@ data:
   infisicalOrgId: {{ $inf.orgId | quote }}
   {{- end }}
   scmOwner: {{ $scm.owner | quote }}
+  rulesetBypassApps: {{ $bypass | join "," | quote }}
   zone: {{ $zone }}
   roles: {{ $roles | join "," | quote }}
   {{- if $aws }}

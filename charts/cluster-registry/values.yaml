@@ -35,6 +35,14 @@ aws: {}
 #     owner: example-org             # GitHub user or organization: every app, gitops-<app> and tenants repo lives here
 # Rendered into every record as scmOwner. The Bootstrap-tier, TektonCICD and ApplicationEnvironment Compositions build
 # repo URLs and Go module paths from it instead of hard-coding an owner.
+#
+#   scm:
+#     rulesetBypassApps: [123, 456]  # optional, default []: GitHub App ids allowed to bypass the ruleset the app
+#                                    # compositions create on each app repository
+# Rendered into every record as rulesetBypassApps, a comma-separated string ("" when the list is empty). Every entry must be
+# a positive integer (the App's numeric id, not its slug); anything else fails the render. List the CI App that pushes to
+# app repos, if there is one. Never list a person: every session acts with the owner's token, so a person's bypass would
+# be every session's bypass.
 scm: {}
 
 # Where the Compositions look the records up (ExtraResources matchName in crossplane-system).

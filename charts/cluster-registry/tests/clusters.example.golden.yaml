@@ -17,6 +17,7 @@ data:
   infisicalUrl: "http://infisical.infisical.svc.cluster.local:8080/api"
   infisicalOrgId: "00000000-0000-0000-0000-000000000001"
   scmOwner: "example-org"
+  rulesetBypassApps: ""
   zone: lower
   roles: "control-plane,workloads"
   awsAccountId: "012345678901"
@@ -43,6 +44,7 @@ data:
   infisicalUrl: "http://infisical.infisical.svc.cluster.local:8080/api"
   infisicalOrgId: "00000000-0000-0000-0000-000000000001"
   scmOwner: "example-org"
+  rulesetBypassApps: ""
   zone: lower
   roles: "control-plane,workloads"
   awsAccountId: "012345678901"
@@ -64,6 +66,7 @@ data:
   infisicalUrl: "http://infisical.example:31800/api"
   infisicalOrgId: "00000000-0000-0000-0000-000000000001"
   scmOwner: "example-org"
+  rulesetBypassApps: ""
   zone: upper
   roles: "workloads,platform-services"
   awsAccountId: "012345678901"

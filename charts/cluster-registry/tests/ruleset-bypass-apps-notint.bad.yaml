@@ -1,0 +1,8 @@
+# Must FAIL to render: scm.rulesetBypassApps entries must be positive integers (GitHub App ids).
+clusters:
+  - name: example-dev
+    zone: lower
+    roles: [control-plane, workloads]
+scm:
+  owner: example-org
+  rulesetBypassApps: [abc]

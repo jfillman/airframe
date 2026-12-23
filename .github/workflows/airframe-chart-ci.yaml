@@ -47,6 +47,10 @@ jobs:
       # scm: the fleet's GitHub owner reaches every record as scmOwner, and a fleet file without it fails
       - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'scmOwner: \"example-org\"' | grep -qx 3"
       - run: "! helm template r charts/cluster-registry -f charts/cluster-registry/tests/scm-owner-missing.bad.yaml"
+      # scm.rulesetBypassApps: "" by default, a comma-separated string when set, and a non-integer entry fails
+      - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml | grep -c 'rulesetBypassApps: \"\"' | grep -qx 3"
+      - run: "helm template r charts/cluster-registry -f charts/cluster-registry/tests/clusters.example.yaml --set 'scm.rulesetBypassApps={123,456}' | grep -c 'rulesetBypassApps: \"123,456\"' | grep -qx 3"
+      - run: "! helm template r charts/cluster-registry -f charts/cluster-registry/tests/ruleset-bypass-apps-notint.bad.yaml"
       # optional apiServer and caData: a record without them matches the golden byte for byte, a record with them renders
       # both, and an http URL, URL credentials, a non-PEM CA or a private key are refused. Helm 4 adds a blank line before
       # each `---` that Helm 3 does not, so the golden diff ignores blank lines (every other byte must match).

@@ -59,6 +59,10 @@ spec:
                    without it fails the render (fatal: nothing is applied or deleted); no record at all leaves it empty, and the
                    owner-dependent objects fall back to what they already observe or wait. */ ->>
             <<- $scmOwner := "" >>
+            <<- /* rulesetBypassApps: GitHub App ids allowed to bypass the airframe-default-branch ruleset (ruleset.yaml), from the
+                   registry record's comma-separated data.rulesetBypassApps (charts/cluster-registry, scm.rulesetBypassApps). Absent or
+                   empty means none, so a record written before the key existed still renders. */ ->>
+            <<- $rulesetBypassApps := list >>
             <<- if gt (len $items) 0 >>
               <<- $cm := (index $items 0).resource >>
               <<- $clusterType = $cm.data.type >>
@@ -67,6 +71,9 @@ spec:
               <<- $scmOwner = index $cm.data "scmOwner" | default "" >>
               <<- if not $scmOwner >>
                 <<- fail (printf "cluster registry record %q has no scmOwner: add the scm: block (owner) to the hub's clusters.yaml and sync this cluster's cluster-registry Application" (index $cm.metadata "name")) >>
+              <<- end >>
+              <<- range (splitList "," (index $cm.data "rulesetBypassApps" | default "")) >>
+                <<- if trim . >><<- $rulesetBypassApps = append $rulesetBypassApps (atoi (trim .)) >><<- end >>
               <<- end >>
               <<- if and (eq $clusterType "dev") (eq $cicdReady "true") >>
                 <<- $clusterOk = true >>

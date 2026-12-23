@@ -42,7 +42,7 @@ Read-only. Steps, after the implicit `xr-synced` check:
 - Edit `compositions/infraservice/templates/`, never the inline blocks in `composition.yaml`: `python3 tools/build-compositions infraservice` splices them.
 - `python3 tools/test_compositions.py --update infraservice` regenerates `example/expected/`; review that diff like code, it is the behaviour change.
 - `python3 tools/test_sidecars.py` fails if a template change breaks a name this sidecar promises.
-- Shared with other compositions (symlinks into `compositions/_shared/`): `00-scaffold-done.yaml`, `zz-scaffold-ledger.yaml`.
+- Shared with other compositions (symlinks into `compositions/_shared/`): `00-scaffold-done.yaml`, `ruleset.yaml`, `zz-scaffold-ledger.yaml`.
 - Owns a gitops-infra-<name> repo (README and a cicd.yaml stub, both create-once scaffolds under the ledger) and a TektonCICD child; there is no source repo.
 
 Contract: `tools/airframe-capabilities verify infraservice`; schema: `xrds/infraservice.yaml`.

@@ -67,3 +67,10 @@ spec:
     commitMessage: "SpringBootApplication scaffold: README.md"
 
 <<- end >>
+---
+<<- /* Ruleset only after every starter file of this repo is in the ledger (see _shared/render-github-resources/ruleset.yaml). */ ->>
+<<- $rulesetReady := true >>
+<<- range (list "gitops-repo-readme") >><<- if not (has . $scaffoldDone) >><<- $rulesetReady = false >><<- end >><<- end >>
+<<- if $rulesetReady >>
+<<include "airframeRuleset" (dict "name" (printf "%s-gitops-ruleset" $xrName) "resourceName" "gitops-repo-ruleset" "repo" (printf "%s-gitops" $xrName) "bypassApps" $rulesetBypassApps)>>
+<<- end >>

@@ -28,6 +28,36 @@ resources:
       kind: ClusterProviderConfig
       name: default
 - apiVersion: repo.github.m.upbound.io/v1alpha1
+  kind: RepositoryRuleset
+  metadata:
+    name: shared-cache-gitops-infra-ruleset
+    namespace: infra-services
+  name: gitops-repo-ruleset
+  spec:
+    forProvider:
+      conditions:
+      - refName:
+        - exclude: []
+          include:
+          - ~DEFAULT_BRANCH
+      enforcement: active
+      name: airframe-default-branch
+      repositoryRef:
+        name: shared-cache-gitops-infra
+      rules:
+      - deletion: true
+        nonFastForward: true
+        pullRequest:
+        - requiredApprovingReviewCount: 0
+      target: branch
+    managementPolicies:
+    - Observe
+    - Create
+    - Update
+    providerConfigRef:
+      kind: ClusterProviderConfig
+      name: default
+- apiVersion: repo.github.m.upbound.io/v1alpha1
   kind: RepositoryFile
   metadata:
     name: shared-cache-secretstore-xr
@@ -74,7 +104,7 @@ xr:
     reason: DevClusterNotReady
     status: 'False'
     type: DevClusterReady
-  - message: 'Unready resources: gitops-repo, secretstore-xr, and tektoncicd'
+  - message: 'Unready resources: gitops-repo, gitops-repo-ruleset, secretstore-xr, and 1 more'
     reason: Creating
     status: 'False'
     type: Ready

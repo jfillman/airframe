@@ -28,6 +28,36 @@ resources:
       kind: ClusterProviderConfig
       name: default
 - apiVersion: repo.github.m.upbound.io/v1alpha1
+  kind: RepositoryRuleset
+  metadata:
+    name: checkout-payments-gitops-ruleset
+    namespace: demo-apps
+  name: gitops-repo-ruleset
+  spec:
+    forProvider:
+      conditions:
+      - refName:
+        - exclude: []
+          include:
+          - ~DEFAULT_BRANCH
+      enforcement: active
+      name: airframe-default-branch
+      repositoryRef:
+        name: checkout-payments-gitops
+      rules:
+      - deletion: true
+        nonFastForward: true
+        pullRequest:
+        - requiredApprovingReviewCount: 0
+      target: branch
+    managementPolicies:
+    - Observe
+    - Create
+    - Update
+    providerConfigRef:
+      kind: ClusterProviderConfig
+      name: default
+- apiVersion: repo.github.m.upbound.io/v1alpha1
   kind: Repository
   metadata:
     annotations:
@@ -56,6 +86,36 @@ resources:
     providerConfigRef:
       kind: ClusterProviderConfig
       name: default
+- apiVersion: repo.github.m.upbound.io/v1alpha1
+  kind: RepositoryRuleset
+  metadata:
+    name: checkout-payments-src-ruleset
+    namespace: demo-apps
+  name: src-repo-ruleset
+  spec:
+    forProvider:
+      conditions:
+      - refName:
+        - exclude: []
+          include:
+          - ~DEFAULT_BRANCH
+      enforcement: active
+      name: airframe-default-branch
+      repositoryRef:
+        name: checkout-payments-src
+      rules:
+      - deletion: true
+        nonFastForward: true
+        pullRequest:
+        - requiredApprovingReviewCount: 0
+      target: branch
+    managementPolicies:
+    - Observe
+    - Create
+    - Update
+    providerConfigRef:
+      kind: ClusterProviderConfig
+      name: default
 xr:
   conditions:
   - message: Waiting on the composed TektonCICD child (checkout-payments-tektoncicd) to report its own CicdOnboarded condition
@@ -68,7 +128,7 @@ xr:
     reason: DevClusterNotReady
     status: 'False'
     type: DevClusterReady
-  - message: 'Unready resources: gitops-repo, src-repo'
+  - message: 'Unready resources: gitops-repo, gitops-repo-ruleset, src-repo, and 1 more'
     reason: Creating
     status: 'False'
     type: Ready

@@ -1,0 +1,22 @@
+# An already-applied gitops ruleset that still carries a bypass actor, observed while the registry record has
+# no rulesetBypassApps: the desired ruleset must render WITHOUT bypassActors (the old one is removed, not kept).
+apiVersion: repo.github.m.upbound.io/v1alpha1
+kind: RepositoryRuleset
+metadata:
+  name: widget-service-gitops-ruleset
+  namespace: demo-apps
+  annotations:
+    crossplane.io/composition-resource-name: gitops-repo-ruleset
+spec:
+  managementPolicies: [Observe, Create, Update]
+  forProvider:
+    name: airframe-default-branch
+    bypassActors:
+    - actorId: 123
+      actorType: Integration
+      bypassMode: always
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+    reason: Available

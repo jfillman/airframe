@@ -40,3 +40,40 @@ cases:
   - cluster-registry-dev-ready.yaml
   expect:
     present: [aws-ecs-target-dev, src-repo-cicd-yaml]
+# RepositoryRuleset airframe-default-branch (compositions/_shared/render-github-resources/ruleset.yaml): only after
+# every starter file of its repository is in the scaffold ledger, else it would block the provider's own commits.
+- name: ruleset-gated-before-scaffold
+  xr: xr-defaults.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-scaffold-ready.yaml
+  expect:
+    absent: ['src-repo-ruleset', 'gitops-repo-ruleset']
+- name: ruleset-after-scaffold
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  expect:
+    present: ['src-repo-ruleset', 'gitops-repo-ruleset']
+- name: ruleset-bypass-apps
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-bypass-apps.yaml
+  expect:
+    present: ['src-repo-ruleset', 'gitops-repo-ruleset']
+- name: ruleset-partial-ledger
+  xr: xr-ruleset-partial.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  expect:
+    present: [gitops-repo-ruleset]
+    absent: [src-repo-ruleset]
+- name: ruleset-bypass-removed
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-ruleset-with-bypass.yaml
+  expect:
+    present: [src-repo-ruleset, gitops-repo-ruleset]

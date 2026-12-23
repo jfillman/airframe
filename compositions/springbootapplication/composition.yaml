@@ -330,11 +330,11 @@ spec:
             ---
             # SHARED PARTIAL: defines the named template "airframeRuleset", which renders one RepositoryRuleset
             # (repo.github.m.upbound.io/v1alpha1) named airframe-default-branch on a repository this composition
-            # composes. Renders nothing by itself; a composition's src-repo.yaml / gitops-repo.yaml calls it:
-            #
-            #   <<- if <every starter file of that repo is in $scaffoldDone> >>
-            #   <<include "airframeRuleset" (dict "name" "<k8s name>" "resourceName" "<composition-resource-name>" "repo" "<Repository MR name>" "bypassApps" $rulesetBypassApps)>>
-            #   <<- end >>
+            # composes. Renders nothing by itself; a composition's src-repo.yaml and gitops-repo.yaml call it with
+            # include "airframeRuleset" and a dict of name (k8s name), resourceName (composition-resource-name),
+            # repo (the Repository's MR name) and bypassApps ($rulesetBypassApps), inside a guard that every starter
+            # file of that repo is in $scaffoldDone. See the callers for the exact form.
+            # NOTE: never write two adjacent angle-bracket characters in comments; the template engine parses them.
             #
             # The ruleset (default branch: no deletion, no force-push, a pull request required, zero approvals so the
             # person who opened it may merge it) must exist only AFTER the repo's starter files are written. The starter

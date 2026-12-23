@@ -82,3 +82,11 @@ cases:
   - cluster-registry-bypass-apps.yaml
   expect:
     present: ['src-repo-ruleset', 'gitops-repo-ruleset']
+# pip: src-repo-version-file is a starter file too, so one missing from the ledger holds the source ruleset back.
+- name: ruleset-pip-version-file-pending
+  xr: xr-pip-version-file-missing.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  expect:
+    absent: [src-repo-ruleset]
+    present: [gitops-repo-ruleset]

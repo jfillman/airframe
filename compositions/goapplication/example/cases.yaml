@@ -69,3 +69,11 @@ cases:
   expect:
     present: [gitops-repo-ruleset]
     absent: [src-repo-ruleset]
+- name: ruleset-bypass-removed
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-ruleset-with-bypass.yaml
+  expect:
+    present: [src-repo-ruleset, gitops-repo-ruleset]

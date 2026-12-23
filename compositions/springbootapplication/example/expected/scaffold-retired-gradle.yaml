@@ -54,7 +54,6 @@ resources:
     - Observe
     - Create
     - Update
-    - LateInitialize
     providerConfigRef:
       kind: ClusterProviderConfig
       name: default
@@ -114,7 +113,6 @@ resources:
     - Observe
     - Create
     - Update
-    - LateInitialize
     providerConfigRef:
       kind: ClusterProviderConfig
       name: default

@@ -344,7 +344,11 @@ spec:
             #
             # bypassApps ($rulesetBypassApps, from the cluster registry's data.rulesetBypassApps, 00-devcluster-gate.yaml)
             # is a list of GitHub App ids that may bypass the rule (the apps that write to default branches, such as the
-            # CI/CD engine). Empty means none. managementPolicies and providerConfigRef match the Repository's.
+            # CI/CD engine). Empty means none. providerConfigRef matches the Repository's.
+            #
+            # managementPolicies deliberately has NO LateInitialize (unlike the Repository's): with it, the provider copies a
+            # field the desired state omits from the live ruleset into spec, so removing an id from rulesetBypassApps would
+            # leave the old bypass actor in place. Update makes the omitted bypassActors authoritative.
             # Not Glidepath's checks ruleset: that is applied by Glidepath's own step.
             <<- define "airframeRuleset" ->>
             apiVersion: repo.github.m.upbound.io/v1alpha1
@@ -354,7 +358,7 @@ spec:
               annotations:
                 <<setResourceNameAnnotation .resourceName>>
             spec:
-              managementPolicies: ["Observe", "Create", "Update", "LateInitialize"]
+              managementPolicies: ["Observe", "Create", "Update"]
               providerConfigRef:
                 kind: ClusterProviderConfig
                 name: default

@@ -77,3 +77,21 @@ cases:
   - observed-ruleset-with-bypass.yaml
   expect:
     present: [src-repo-ruleset, gitops-repo-ruleset]
+# The provider-assigned ruleset id is carried as external-name, else it is lost on a provider restart and the ruleset
+# re-creates (GitHub: name must be unique). First render (cases above): no external-name annotation at all.
+- name: ruleset-external-name-from-status-id
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-ruleset-id-only.yaml
+  expect:
+    present: [src-repo-ruleset, gitops-repo-ruleset]
+- name: ruleset-external-name-kept
+  xr: xr-defaults-scaffolded.yaml
+  required:
+  - cluster-registry-dev-ready.yaml
+  observed:
+  - observed-ruleset-external-name.yaml
+  expect:
+    present: [src-repo-ruleset, gitops-repo-ruleset]

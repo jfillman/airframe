@@ -1,0 +1,18 @@
+# An already-created src ruleset that carries a crossplane.io/external-name: it is kept, and wins over status.atProvider.id.
+apiVersion: repo.github.m.upbound.io/v1alpha1
+kind: RepositoryRuleset
+metadata:
+  name: widget-service-src-ruleset
+  namespace: demo-apps
+  annotations:
+    crossplane.io/composition-resource-name: src-repo-ruleset
+    crossplane.io/external-name: "7654321"
+spec:
+  managementPolicies: [Observe, Create, Update]
+status:
+  atProvider:
+    id: "1111111"
+  conditions:
+  - type: Ready
+    status: 'True'
+    reason: Available

@@ -229,14 +229,15 @@ spec:
             <<- $rulesetReady := true >>
             <<- range (list "gitops-repo-readme" "cicd-yaml-stub") >><<- if not (has . $scaffoldDone) >><<- $rulesetReady = false >><<- end >><<- end >>
             <<- if $rulesetReady >>
-            <<include "airframeRuleset" (dict "name" (printf "%s-gitops-infra-ruleset" $xrName) "resourceName" "gitops-repo-ruleset" "repo" (printf "%s-gitops-infra" $xrName) "bypassApps" $rulesetBypassApps)>>
+            <<include "airframeRuleset" (dict "name" (printf "%s-gitops-infra-ruleset" $xrName) "resourceName" "gitops-repo-ruleset" "repo" (printf "%s-gitops-infra" $xrName) "bypassApps" $rulesetBypassApps "observed" (index (.observed.resources | default dict) "gitops-repo-ruleset" | default dict))>>
             <<- end >>
             ---
             # SHARED PARTIAL: defines the named template "airframeRuleset", which renders one RepositoryRuleset
             # (repo.github.m.upbound.io/v1alpha1) named airframe-default-branch on a repository this composition
             # composes. Renders nothing by itself; a composition's src-repo.yaml and gitops-repo.yaml call it with
             # include "airframeRuleset" and a dict of name (k8s name), resourceName (composition-resource-name),
-            # repo (the Repository's MR name) and bypassApps ($rulesetBypassApps), inside a guard that every starter
+            # repo (the Repository's MR name), bypassApps ($rulesetBypassApps) and observed (this resource's entry in
+            # .observed.resources, or an empty dict), inside a guard that every starter
             # file of that repo is in $scaffoldDone. See the callers for the exact form.
             # NOTE: never write two adjacent angle-bracket characters in comments; the template engine parses them.
             #
@@ -253,6 +254,11 @@ spec:
             # managementPolicies deliberately has NO LateInitialize (unlike the Repository's): with it, the provider copies a
             # field the desired state omits from the live ruleset into spec, so removing an id from rulesetBypassApps would
             # leave the old bypass actor in place. Update makes the omitted bypassActors authoritative.
+            # The external-name is the numeric ruleset id GitHub assigns at create. Without LateInitialize crossplane-runtime never
+            # persists the id the provider learns after the async create, so after a provider restart the ruleset would look
+            # new and re-create (GitHub refuses: name must be unique). So the composition carries it: the observed
+            # external-name annotation if set, else status.atProvider.id (status writes are not gated by policies), else none
+            # (first create: an empty external-name must never render).
             # Not Glidepath's checks ruleset: that is applied by Glidepath's own step.
             <<- define "airframeRuleset" ->>
             apiVersion: repo.github.m.upbound.io/v1alpha1
@@ -261,6 +267,11 @@ spec:
               name: <<.name>>
               annotations:
                 <<setResourceNameAnnotation .resourceName>>
+            <<- $obs := .observed | default dict >>
+            <<- $ext := dig "resource" "metadata" "annotations" "crossplane.io/external-name" "" $obs | default (dig "resource" "status" "atProvider" "id" "" $obs) >>
+            <<- if $ext >>
+                crossplane.io/external-name: "<<$ext>>"
+            <<- end >>
             spec:
               managementPolicies: ["Observe", "Create", "Update"]
               providerConfigRef:

@@ -362,5 +362,5 @@ spec:
 <<- range (list "src-repo-cicd-yaml" "src-repo-dependency-file" "src-repo-dockerfile" "src-repo-gitignore" "src-repo-main-py" "src-repo-readme") >><<- if not (has . $scaffoldDone) >><<- $rulesetReady = false >><<- end >><<- end >>
 <<- if and $rulesetReady (eq $packageManager "pip") (not (has "src-repo-version-file" $scaffoldDone)) >><<- $rulesetReady = false >><<- end >>
 <<- if $rulesetReady >>
-<<include "airframeRuleset" (dict "name" (printf "%s-src-ruleset" $xrName) "resourceName" "src-repo-ruleset" "repo" (printf "%s-src" $xrName) "bypassApps" $rulesetBypassApps)>>
+<<include "airframeRuleset" (dict "name" (printf "%s-src-ruleset" $xrName) "resourceName" "src-repo-ruleset" "repo" (printf "%s-src" $xrName) "bypassApps" $rulesetBypassApps "observed" (index (.observed.resources | default dict) "src-repo-ruleset" | default dict))>>
 <<- end >>

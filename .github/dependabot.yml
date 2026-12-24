@@ -1,5 +1,6 @@
-# Dependabot version updates (Hangar Upkeep spec, DEP-5). Weekly, one grouped pull request per ecosystem for minor and patch
-# updates; majors arrive one at a time. Security updates are grouped separately. Dependabot commits are made and signed
+# Dependabot version updates (Hangar Upkeep spec, DEP-5). Weekly, one grouped pull request per ecosystem. The group has no
+# update-types filter, so it takes major updates too: a dependency that matches no group gets its own pull request, which
+# is what opened a PR per directory and per major bump. Security updates are grouped separately. Dependabot commits are made and signed
 # by GitHub, which the dco workflow exempts.
 version: 2
 updates:
@@ -13,9 +14,6 @@ updates:
       applies-to: version-updates
       patterns:
       - '*'
-      update-types:
-      - minor
-      - patch
     security:
       applies-to: security-updates
       patterns:
@@ -35,9 +33,6 @@ updates:
       applies-to: version-updates
       patterns:
       - '*'
-      update-types:
-      - minor
-      - patch
     security:
       applies-to: security-updates
       patterns:
@@ -52,9 +47,6 @@ updates:
       applies-to: version-updates
       patterns:
       - '*'
-      update-types:
-      - minor
-      - patch
     security:
       applies-to: security-updates
       patterns:
@@ -73,9 +65,6 @@ updates:
       applies-to: version-updates
       patterns:
       - '*'
-      update-types:
-      - minor
-      - patch
     security:
       applies-to: security-updates
       patterns:
@@ -90,9 +79,6 @@ updates:
       applies-to: version-updates
       patterns:
       - '*'
-      update-types:
-      - minor
-      - patch
     security:
       applies-to: security-updates
       patterns:

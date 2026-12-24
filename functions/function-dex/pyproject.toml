@@ -20,7 +20,7 @@ dependencies = [
   "crossplane-function-sdk-python==0.15.1",
   "click==8.4.2",
   "grpcio>=1.73.1",
-  "protobuf>=5",
+  "protobuf>=7.37.1",
 ]
 
 dynamic = ["version"]

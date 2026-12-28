@@ -86,8 +86,9 @@ spec:
             # prometheusservicelevel.yaml gives the Sloth SLO name, or the queries match nothing.
             # slo:sli_error:ratio_rate5m is the 5m error ratio; slo:objective:ratio and
             # slo:period_error_budget_remaining:ratio are Sloth's metadata rules. The dashboard uid is namespace-suffixed
-            # too, because Grafana uids are global across namespaces. The datasource uid "prometheus" is
-            # kube-prometheus-stack's default.
+            # too, because Grafana uids are global across namespaces. Grafana refuses a uid of more than 40 characters, so a
+            # longer one is cut and ends in a hash of namespace/name; one that fits stays as it is, so links to it keep working.
+            # The datasource uid "prometheus" is kube-prometheus-stack's default.
             <<- $spec := .observed.composite.resource.spec >>
             <<- $xrName := .observed.composite.resource.metadata.name >>
             <<- $xrNamespace := .observed.composite.resource.metadata.namespace >>
@@ -98,6 +99,9 @@ spec:
             <<- $budgetExpr := printf "slo:period_error_budget_remaining:ratio{sloth_slo=%q,sloth_service=%q} * 100" $slothSlo $service >>
             <<- $title := printf "SLO: %s (%s) [%s]" $service $xrName $xrNamespace >>
             <<- $uid := printf "slo-%s-%s" $xrName $xrNamespace >>
+            <<- if gt (len $uid) 40 >>
+            <<- $uid = printf "%s-%s" ($uid | trunc 31 | trimSuffix "-") (printf "%s/%s" $xrNamespace $xrName | sha256sum | trunc 8) >>
+            <<- end >>
             apiVersion: v1
             kind: ConfigMap
             metadata:

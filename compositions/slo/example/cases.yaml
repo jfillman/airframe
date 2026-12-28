@@ -49,3 +49,13 @@ cases:
     fatal: true
 - name: narrowing-ok
   xr: xr-narrowing-ok.yaml
+# The dashboard uid, slo-<name>-<namespace>: Grafana takes 40 characters at most. 40 stays as it is, 41 is cut
+# and gets a hash, and two long names that differ only at the end get different uids.
+- name: uid-40-kept
+  xr: xr-uid-40-kept.yaml
+- name: uid-41-cut
+  xr: xr-uid-41-cut.yaml
+- name: uid-long-west-1
+  xr: xr-uid-long-west-1.yaml
+- name: uid-long-west-2
+  xr: xr-uid-long-west-2.yaml

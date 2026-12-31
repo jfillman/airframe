@@ -49,7 +49,7 @@ listed in its `xrds/<kind>.meta.yaml` sidecar and in the generated
 | `MongoDB` | Component | `environmentRef`\*, `members`, `storageSize`, `mongoVersion`, `databaseName` | ComponentReady | `MongoDBCommunity` replica set and its RBAC |
 | `Dex` | Component | `environmentRef`\*, `mode`\* (server\|attach); server: `size`, `allowedNamespaces`; attach: `serverRef`, `clientId`, `scopes`, `checkRide` | ComponentReady | server: the shared Dex server; attach: an OAuth2 client, through `function-dex` |
 | `SLO` | Observability | `environmentRef`\*, `service`\*, `objective`\*, `indicator`\* | Ready | Sloth `PrometheusServiceLevel` |
-| `RolloutWatch` | Observability | `environmentRef`\*, `appName`\*, `cluster`\*, `env`\*, `notifications.slack` | `rolloutPhase`, `lastDiagnosis*` | A diagnosis Job on `Degraded`, through `function-rollout-watcher` |
+| `RolloutWatch` | Observability | `environmentRef`\*, `appName`\*, `cluster`\*, `env`\* | `rolloutPhase` | Nothing: `function-rollout-watcher` reports the Rollout's phase |
 | `AwsLambdaTarget` | Cloud target | `functionName`, `region`, `architecture`, `runtime`, `memorySize`, `timeout`, `functionUrl` | TargetReady; `functionUrl`, `repositoryUrl`, `roleArn`, `cicd` | ECR repository · execution and deploy roles · Lambda function · Function URL |
 | `AwsEcsTarget` | Cloud target | `appName`, `env`, `region`, `architecture`, `cpu`, `memory`, `containerPort`, `desiredCount`, `network` (create\|existing) | TargetReady; `cluster`, `service`, `subnetIds`, `cicd`, ... | ECR repository · IAM roles · VPC and subnets (create mode) · ECS cluster, task definition and service |
 | `MessageQueue` | Cloud dependency | `cloud` (aws\|azure), `queueName`, `fifo`, `lockSeconds`, `retentionSeconds`, `deadLetter`, `consumers[]` (AwsLambdaTarget, access, trigger) | DependencyReady; `url`, `arn`, `namespace`, `consumers` | SQS queue + dead-letter queue · role grants · Lambda event source mappings / Service Bus namespace, queue, SAS rule |
@@ -131,9 +131,8 @@ the cluster. `Dex`, `RolloutWatch` and `AgentRun` run their own functions from `
   permissions boundary, and AWS deploys assume a role with a ServiceAccount token instead of a
   stored key ([cloud-credentials.md](cloud-credentials.md)).
 - **Observability**: `SLO` renders a Sloth `PrometheusServiceLevel`. `RolloutWatch` reads the
-  live Rollout through an extra-resources lookup and, on `Degraded`, dispatches a diagnosis Job
-  to a per-cluster HolmesGPT service, which can open a fix PR back into the GitOps repo. Canary
-  analysis templates live in [`analysis/`](../../analysis/README.md).
+  live Rollout through an extra-resources lookup, records its phase in status and emits an event
+  when the phase changes. Canary analysis templates live in [`analysis/`](../../analysis/README.md).
 - **Cluster facts**: every composition reads cluster names, roles, the GitHub owner and the
   Infisical address from the cluster registry (`charts/cluster-registry`), never from a literal.
   A record may also carry the cluster's `apiServer` (an https URL) and `caData` (the base64 of its PEM CA
@@ -161,7 +160,7 @@ the cluster. `Dex`, `RolloutWatch` and `AgentRun` run their own functions from `
    `ApplicationEnvironment` XR on the dev cluster cannot observe it; its conditions are
    `ClusterReady` (the registry gate) and `AppResolved` (`spec.appName` names a real app XR;
    `AppNotFound` means a typo or an environment requested before its app).
-8. `RolloutWatch` watches the live Rollout; on `Degraded` it dispatches a diagnosis Job.
+8. `RolloutWatch` watches the live Rollout and reports its phase.
 
 ## Where policy lives
 

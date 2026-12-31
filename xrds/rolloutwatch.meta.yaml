@@ -2,8 +2,7 @@
 # function-rollout-watcher (no go-templating), so there are no sources to check against renders.
 kind: RolloutWatch
 role: observability
-summary: Watches one app environment's Argo Rollout; on Degraded it dispatches a HolmesGPT diagnosis Job (at most
-  once per revision) and records the phase in status.
+summary: Watches one app environment's Argo Rollout and records its phase in status.
 outputs: {}
 conditions: []
 verify:
@@ -21,5 +20,5 @@ verify:
     path: status.rolloutPhase
     equals: Healthy
 agentNotes:
-  - "Rendered by function-rollout-watcher (Python, functions/function-rollout-watcher, released by its own workflow). It emits a Normal event only when the observed phase changes, and dispatches at most one diagnosis Job per degraded revision."
+  - "Rendered by function-rollout-watcher (Python, functions/function-rollout-watcher, released by its own workflow). It composes nothing, and emits an event only when the observed phase changes (Warning for Degraded or Error)."
 owner: human

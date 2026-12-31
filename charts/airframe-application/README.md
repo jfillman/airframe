@@ -6,8 +6,7 @@ namespace `app-<app>-<env>`. From one set of values it renders:
 - **The workload:** an Argo `Rollout`, its `Service` (and a `-preview` Service for blue-green), a
   `ServiceAccount`, `ServiceMonitor`, `HorizontalPodAutoscaler`, `PodDisruptionBudget`, app-specific
   `AnalysisTemplate`s, `Job`s and `CronJob`s.
-- **Config and secrets:** `ConfigMap`s, one `ExternalSecret` (`app-secrets`) and, for AI-triage Slack
-  notifications, a second one (`notify-secrets`).
+- **Config and secrets:** `ConfigMap`s, and one `ExternalSecret` (`app-secrets`).
 - **Networking:** the `Namespace`, a `NetworkPolicy`, and an optional Gateway API `HTTPRoute` or classic
   `Ingress`.
 - **Attached XRs:** one Crossplane XR per `components:` entry (Redis, PostgreSQL, RabbitMQ, MongoDB, Dex),
@@ -167,8 +166,8 @@ spec; `tools/airframe-validate` checks it before merge. `slos:` entries become `
 the composition adds `namespace="<env namespace>"` to every query, `indicator.metric` must be a bare metric name,
 and `totalFilter` / `errorFilter` must be plain `label="value"` matchers; a `namespace` or `__name__` matcher or
 any other PromQL is refused (docs/admin/known-gaps.md #11). A
-`RolloutWatch` named after the app watches the Rollout and, with `notifications.slack.enabled`, posts its
-diagnosis to Slack using the `slack-webhook-url` key from the app's shared store. All attached XRs use
+`RolloutWatch` named after the app watches the Rollout and reports its phase. The `notifications` values key is
+deprecated: it is still accepted and ignored. All attached XRs use
 `attachedResourceApiVersion` (`catalog.hangar.io/v1alpha1`).
 
 ## Jobs and CronJobs

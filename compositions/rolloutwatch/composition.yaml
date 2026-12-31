@@ -1,13 +1,8 @@
 # Hand-written, not generated: one pipeline step running function-rollout-watcher, a Python function that
 # asks for the live Rollout itself as a required resource (see functions/function-rollout-watcher/function/fn.py).
 #
-# The input carries only org-wide settings. Everything else (which app, cluster and env, the GitOps repo
-# name, the manifest path) comes from the XR's spec, and the GitHub owner from the cluster registry record
-# named after spec.cluster (data.scmOwner). Set gitopsOwner here only to override that.
-#
-# No function-auto-ready step: the function marks its two composed resources (the diagnosis-dispatch
-# ServiceAccount and any diagnosis Job) ready itself, because neither has a Ready condition and a
-# diagnosis Job is a side effect of watching, not something the XR should wait on.
+# It takes no input. It composes nothing and marks the XR Ready itself, so there is no
+# function-auto-ready step.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -18,11 +13,6 @@ spec:
     kind: RolloutWatch
   mode: Pipeline
   pipeline:
-    - step: watch-and-diagnose
+    - step: watch-rollout
       functionRef:
         name: function-rollout-watcher
-      input:
-        apiVersion: rolloutwatcher.fn.crossplane.io/v1beta1
-        kind: Config
-        gitopsBaseBranch: main
-        diagnosisJobImage: ghcr.io/jfillman/diagnosis-holmes-dispatch:v0.3.4

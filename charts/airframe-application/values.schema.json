@@ -937,7 +937,7 @@
     "notifications": {
       "type": "object",
       "additionalProperties": false,
-      "description": "AI-triage diagnosis notifications, threaded into the RolloutWatch XR this chart renders unconditionally.",
+      "description": "Deprecated and ignored: the chart renders nothing from it. Still accepted so values files that carry it stay valid.",
       "properties": {
         "slack": {
           "type": "object",
@@ -946,15 +946,15 @@
             "enabled": {
               "type": "boolean",
               "default": false,
-              "description": "Turns this feature on."
+              "description": "Deprecated and ignored."
             },
             "channel": {
               "type": "string",
-              "description": "e.g. #your-channel. Optional; the webhook's own configured default is used otherwise.",
+              "description": "Deprecated and ignored.",
               "default": ""
             }
           },
-          "description": "Slack notification settings for AI-triage diagnosis."
+          "description": "Deprecated and ignored."
         }
       },
       "x-hangar-owner": "human",

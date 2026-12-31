@@ -1,7 +1,6 @@
 {{/*
 A RolloutWatch XR for the Rollout, whenever there is one. Same name and namespace as the Rollout: its
-composition finds the Rollout by that name. It reports Degraded rollouts to the diagnosis Job, and to Slack
-with notifications.slack.enabled.
+composition finds the Rollout by that name and reports its phase.
 */}}
 {{- if eq (include "airframe-application.hasRollout" .) "true" }}
 apiVersion: {{ .Values.attachedResourceApiVersion }}
@@ -22,10 +21,4 @@ spec:
   appName: {{ .Values.appName }}
   cluster: {{ .Values.cluster }}
   env: {{ .Values.envName }}
-  {{- if .Values.notifications.slack.enabled }}
-  notifications:
-    slack:
-      enabled: true
-      channel: {{ .Values.notifications.slack.channel | quote }}
-  {{- end }}
 {{- end }}

@@ -67,7 +67,6 @@ updates:
       - '*'
 - package-ecosystem: docker
   directories:
-  - /functions/diagnosis-holmes-dispatch
   - /functions/function-agentrun
   - /functions/function-dex
   - /functions/function-rollout-watcher

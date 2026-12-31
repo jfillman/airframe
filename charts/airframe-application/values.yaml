@@ -187,14 +187,14 @@ configMaps: []
 # the main container.
 secrets: []
 
-# AI-triage diagnosis notifications, threaded into the RolloutWatch XR this chart renders
-# unconditionally.
+# Deprecated and ignored: the chart renders nothing from it. Still accepted so values files that carry
+# it stay valid.
 notifications:
-  # Slack notification settings for AI-triage diagnosis.
+  # Deprecated and ignored.
   slack:
-    # Turns this feature on.
+    # Deprecated and ignored.
     enabled: false
-    # e.g. #your-channel. Optional; the webhook's own configured default is used otherwise.
+    # Deprecated and ignored.
     channel: ''
 
 # PVC-backed volumes for the main workload.

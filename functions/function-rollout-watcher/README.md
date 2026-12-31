@@ -9,22 +9,13 @@ it, a `RolloutWatch` XR with the same name and namespace. On each reconcile the
 function:
 
 1. Asks for the live `Rollout` as a required resource (matched by name and
-   namespace) and reads its observed `status.phase` and `status.currentPodHash`.
-2. The first time the Rollout is `Degraded` or `Error` on a revision it has not
-   handled, composes a diagnosis `Job` (see
-   [`../diagnosis-holmes-dispatch`](../diagnosis-holmes-dispatch)) and records
-   `status.lastDiagnosisRevision`, `lastDiagnosisJob` and `lastDiagnosisTime`.
-   When the Rollout recovers it stops declaring the Job, so Crossplane prunes
-   it, and clears those fields.
+   namespace) and reads its observed `status.phase`.
+2. Records it in `status.rolloutPhase`. While the phase is not known, the last
+   one is kept.
+3. Emits an event when the phase changes: `Warning` for `Degraded` or `Error`,
+   `Normal` otherwise.
 
-It also composes the `diagnosis-dispatch` ServiceAccount the Job runs as, with
-no RBAC grants. The Rollout itself is only read, never composed.
-
-The GitOps repo (`gitops-<appName>`, manifest `<cluster>/<env>/values.yaml`)
-and source repo (`<appName>`) are derived from the XR's spec. The GitHub owner
-is the cluster registry record's `scmOwner` (or the Composition input's
-`gitopsOwner`); without one, no diagnosis is dispatched and the XR gets a
-Warning event saying why.
+It composes nothing and marks the XR Ready itself. The Rollout is only read.
 
 ## Test and lint
 

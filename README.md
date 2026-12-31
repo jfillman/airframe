@@ -46,7 +46,7 @@ compositions/<kind>/
 compositions/_shared/         partials the application compositions symlink (see its README)
 charts/airframe-application/  the app chart; values.schema.json is the source of truth
 charts/cluster-registry/      one ConfigMap per cluster, from the fleet's clusters.yaml
-functions/                    function-rollout-watcher, function-dex and function-agentrun; diagnosis-holmes-dispatch, the triage Job
+functions/                    function-rollout-watcher, function-dex and function-agentrun
 contract/                     generated: airframe-contract.json, appspec.schema.json
 analysis/                     ClusterAnalysisTemplates for canary analysis
 tools/                        builders, generators, validators and test runners

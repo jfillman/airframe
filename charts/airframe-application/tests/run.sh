@@ -32,6 +32,11 @@ expect_absent  no-image     Rollout RolloutWatch Service ServiceMonitor
 expect_absent  rollout-null Rollout RolloutWatch Service ServiceMonitor
 expect_present with-image   Rollout RolloutWatch Service
 
+# notifications is deprecated: still accepted by the schema, and nothing is rendered from it.
+out=$(helm template t . -f tests/fixtures/notifications-ignored.yaml 2>&1) || { echo "FAIL: values with notifications must still render"; fail=1; }
+echo "$out" | grep -q '^kind: RolloutWatch' || { echo "FAIL: RolloutWatch missing with notifications set"; fail=1; }
+echo "$out" | grep -qE 'notify-secrets|slack-webhook-url|^  notifications:' && { echo "FAIL: deprecated notifications rendered something"; fail=1; }
+
 # release.image (the new key) renders the workload; it wins over the deprecated rollout.image.
 expect_present release-image       Rollout RolloutWatch Service
 expect_present release-image-wins  Rollout

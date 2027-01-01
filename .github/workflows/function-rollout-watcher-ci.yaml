@@ -17,10 +17,13 @@ on:
       - main
     paths:
       - "functions/function-rollout-watcher/**"
+      - "functions/smoke-image.sh"
       - ".github/workflows/function-rollout-watcher-ci.yaml"
   pull_request:
     paths:
       - "functions/function-rollout-watcher/**"
+      - "functions/smoke-image.sh"
+      - ".github/workflows/function-rollout-watcher-ci.yaml"
   workflow_dispatch:
     inputs:
       version:
@@ -98,6 +101,10 @@ jobs:
           build-args:
             PYTHON_VERSION=${{ env.PYTHON_VERSION }}
           outputs: type=docker,dest=${{ env.FUNCTION_DIR }}/runtime-${{ matrix.arch }}.tar
+
+      - name: Start the image
+        # Unit tests and the build pass even when the venv cannot run on the runtime stage; only starting it shows that.
+        run: functions/smoke-image.sh ${{ env.FUNCTION_DIR }}/runtime-${{ matrix.arch }}.tar linux/${{ matrix.arch }}
 
       - name: Setup the Crossplane CLI
         working-directory: ${{ env.FUNCTION_DIR }}

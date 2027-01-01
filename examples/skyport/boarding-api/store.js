@@ -42,7 +42,7 @@ async function redisStore(url) {
     set: (k, v, ttl) => (ttl ? client.set(k, v, { EX: ttl }) : client.set(k, v)),
     incr: (k) => client.incr(k),
     del: (k) => client.del(k),
-    close: () => client.quit().catch(() => {}),
+    close: () => client.close().catch(() => {}),
   };
 }
 

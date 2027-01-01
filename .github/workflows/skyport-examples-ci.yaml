@@ -1,0 +1,70 @@
+name: skyport-examples-ci
+
+# The Skyport example apps that have third-party clients (boarding-api, baggage-api): their unit tests, and the real client
+# libraries against a real Redis, RabbitMQ and MongoDB (test/live.test.js, test_live.py). The unit tests use fakes, so
+# without the live ones a dependency update to a client would be green whatever it broke.
+
+on:
+  push:
+    branches:
+      - main
+    paths: &paths
+      - "examples/skyport/boarding-api/**"
+      - "examples/skyport/baggage-api/**"
+      - ".github/workflows/skyport-examples-ci.yaml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  boarding-api:
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:8@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+      rabbitmq: &rabbitmq
+        image: rabbitmq:4@sha256:af3a0072cf55bac9745554d5655efd2fe88ee796757977040f09b85f5f2bbf62
+        env:
+          RABBITMQ_DEFAULT_USER: skyport
+          RABBITMQ_DEFAULT_PASS: p@ss/w
+          RABBITMQ_DEFAULT_VHOST: flights
+        ports: ["5672:5672"]
+        options: --health-cmd "rabbitmq-diagnostics -q check_port_connectivity" --health-interval 10s --health-timeout 10s --health-retries 20
+    defaults:
+      run:
+        working-directory: examples/skyport/boarding-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+        env:
+          LIVE_REDIS_URL: redis://127.0.0.1:6379
+          LIVE_RABBITMQ_HOST: 127.0.0.1
+
+  baggage-api:
+    runs-on: ubuntu-24.04
+    services:
+      mongodb:
+        image: mongo:8@sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236
+        ports: ["27017:27017"]
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 10s --health-retries 20
+      rabbitmq: *rabbitmq
+    defaults:
+      run:
+        working-directory: examples/skyport/baggage-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: ./test.sh
+        env:
+          LIVE_MONGODB_URI: mongodb://127.0.0.1:27017/skyport
+          LIVE_RABBITMQ_HOST: 127.0.0.1

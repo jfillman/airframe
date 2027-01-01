@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# It's important that this is Debian 12 to match the distroless image.
-FROM debian:12-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS build
+# The two stages move together: the venv built here only starts on a runtime stage with the same Debian release and
+# Python minor version (Debian 13 and python3-debian13: Python 3.13). CI starts the image (functions/smoke-image.sh).
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
 
 RUN --mount=type=cache,target=/var/lib/apt/lists \
     --mount=type=cache,target=/var/cache/apt \
@@ -19,7 +20,7 @@ ENV PYTHONDONTWRITEBYTECODE=true
 # that pip manages itself) rather than `hatch build` directly. Hit a real,
 # reproducible bug here: hatch 1.16.5's own build-env creation
 # (hatch/env/virtual.py's activate(), which now goes through an "expose_uv"
-# path) silently fails to produce a usable venv on this Debian 12 base image -
+# path) silently failed to produce a usable venv on the Debian 12 base image -
 # `Creating environment: hatch-build` prints, then immediately "OSError:
 # Unable to locate executables directory" - even though a plain `python3 -m
 # venv` in the same image works fine, confirmed directly. Sidesteps hatch's
@@ -38,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 # Copy the function venv to our runtime stage. It's important that the path be
 # the same as in the build stage, to avoid shebang paths and symlinks breaking. 
-FROM gcr.io/distroless/python3-debian12@sha256:2fdb05402a2cf21cf78fdb3ba4c5db167241e9e498140f5bf689d7efb773731f AS image
+FROM gcr.io/distroless/python3-debian13@sha256:d8a7b1a5a8bacc87574b8e37fafaa834f87acfca20ee2cbeddda6f4c8fa4764d AS image
 WORKDIR /
 COPY --from=build /venv/fn /venv/fn
 EXPOSE 9443
